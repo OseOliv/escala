@@ -31,8 +31,11 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 - Painel de fontes legais oficiais (CF/88, CLT e MTE), acessível a qualquer usuário autenticado.
 - Motor puro de regras trabalhistas (sobreposição, jornada diária/semanal, intrajornada,
   interjornada, dias consecutivos, DSR e restrições individuais) com endpoint de pré-validação.
-- Frontend com abas de Colaboradores, Departamentos & Cargos, Regimes de Trabalho, Usuários e
-  Fontes Legais para `ADMIN`; visão somente leitura + Fontes Legais para `EMPLOYEE`.
+- Escalas mensais com grade por colaborador, guardrails em tempo real, publicação e trilha de
+  auditoria das alterações.
+- Frontend com abas de Colaboradores, Departamentos & Cargos, Regimes de Trabalho, Escalas,
+  Usuários, Auditoria e Fontes Legais para `ADMIN`; visão somente leitura + Fontes Legais para
+  `EMPLOYEE`.
 
 ## Estrutura
 
@@ -42,10 +45,11 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── deps.py           # autenticação e RBAC reutilizáveis
-│   │   │   └── routes/           # health, auth, users, cadastros, fontes legais e validação
+│   │   │   └── routes/           # health, auth, cadastros, escalas, auditoria e validação
 │   │   ├── core/                 # config, banco, segurança e validadores (CPF/CNPJ)
 │   │   ├── domain/labor_rules/   # motor puro de regras trabalhistas (sem banco/FastAPI)
-│   │   ├── models/               # Company, User, Department, JobRole, WorkRegime e Employee
+│   │   ├── services/             # guardrails de escalas persistidas
+│   │   ├── models/               # Company, User, cadastros, ShiftSchedule, ShiftAssignment e AuditLog
 │   │   ├── schemas/              # contratos Pydantic por domínio
 │   │   ├── legal_references.py   # catálogo curado de fontes oficiais
 │   │   └── main.py
@@ -55,8 +59,8 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                  # cliente HTTP (auth, users, cadastros e fontes legais)
-│   │   ├── components/           # login, dashboard, colaboradores, catálogos e regimes
+│   │   ├── api/                  # cliente HTTP (auth, users, cadastros, escalas e auditoria)
+│   │   ├── components/           # login, dashboard, cadastros, escalas e auditoria
 │   │   ├── stores/               # estado de autenticação
 │   │   ├── App.vue
 │   │   └── main.ts
@@ -115,6 +119,11 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
    - `GET/POST/PATCH /api/v1/work-regimes` — regimes de trabalho (somente `ADMIN`);
    - `GET/POST/PATCH/DELETE /api/v1/employees` — colaboradores (somente `ADMIN`);
    - `GET /api/v1/legal-references` — fontes legais oficiais (qualquer usuário autenticado);
+   - `GET/POST /api/v1/schedules` — escalas mensais (somente `ADMIN`);
+   - `GET /api/v1/schedules/{id}` — escala com turnos e validação por colaborador;
+   - `POST /api/v1/schedules/{id}/publish` — publica a escala após revalidar todos os turnos;
+   - `POST/PATCH/DELETE /api/v1/schedules/{id}/assignments` — turnos com guardrails;
+   - `GET /api/v1/audit-logs` — trilha de auditoria (somente `ADMIN`);
    - `POST /api/v1/schedules/validate-preview` — pré-validação de turnos (somente `ADMIN`);
    - `GET /docs` — documentação interativa.
 
@@ -209,6 +218,29 @@ Exemplo de requisição:
   ]
 }
 ```
+
+## Escalas, guardrails e auditoria
+
+- **Modelos:** `ShiftSchedule` (uma escala por empresa/ano/mês, status `DRAFT` ou `PUBLISHED`),
+  `ShiftAssignment` (turno com colaborador, início, fim, intervalo, folga e observações) e
+  `AuditLog` (ação, entidade, ator e snapshots antes/depois).
+- **Guardrails:** ao criar ou editar um turno, o backend monta a lista resultante do colaborador
+  e roda o motor da Tarefa 4. O regime vem de `employee.work_regime_id`; se não houver, usa
+  `company.default_work_regime` (o seed padrão é `5x2`). Sem regime configurado, retorna `422`.
+- **Bloqueio:** violações `ERROR` retornam `422` com `message` e `violations` (código,
+  severidade, artigo legal, mensagem e detalhes). `force=true` em rascunho permite salvar e
+  registra `forced` e as violações na auditoria; em escala publicada, `force` é rejeitado e
+  violações `ERROR` sempre bloqueiam.
+- **Warnings:** `UNAVAILABLE_WEEKDAY` e demais avisos nunca bloqueiam, mas aparecem em
+  `validation` na resposta e na grade.
+- **Publicação:** `POST /schedules/{id}/publish` revalida todos os colaboradores com turnos na
+  escala; qualquer `ERROR` bloqueia com `422`. Se válida, grava `published_at`,
+  `published_by_user_id` e auditoria `PUBLISH`.
+- **Auditoria:** `audit_logs` registra `CREATE`, `UPDATE`, `DELETE` e `PUBLISH` com
+  `actor_user_id`, `before_data` e `after_data`. Os snapshots usam IDs e horários, sem CPF.
+- **Frontend:** abas **Escalas** (seletor mês/ano, status, publicação, grade semanal por
+  colaborador e painel para criar/editar/folga/excluir turnos) e **Auditoria** (tabela com
+  data/hora, ação, entidade e resumo da alteração).
 
 ## Testes e qualidade
 

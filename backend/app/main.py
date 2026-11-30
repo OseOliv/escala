@@ -5,12 +5,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import (
+    audit_logs,
     auth,
     departments,
     employees,
     health,
     job_roles,
     legal_references,
+    schedule_management,
     schedules,
     users,
     work_regimes,
@@ -56,3 +58,5 @@ app.include_router(work_regimes.router, prefix="/api/v1")
 app.include_router(employees.router, prefix="/api/v1")
 app.include_router(legal_references.router, prefix="/api/v1")
 app.include_router(schedules.router, prefix="/api/v1")
+app.include_router(schedule_management.router, prefix="/api/v1")
+app.include_router(audit_logs.router, prefix="/api/v1")

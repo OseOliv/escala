@@ -3,11 +3,13 @@ const REQUEST_TIMEOUT_MS = 10_000
 
 export class ApiError extends Error {
   readonly status: number
+  readonly payload: unknown
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, payload?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.payload = payload
   }
 }
 
@@ -33,15 +35,19 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
 
     if (!response.ok) {
       let message = `Erro ${response.status}`
+      let payload: unknown
       try {
-        const body = (await response.json()) as { detail?: unknown }
-        if (typeof body.detail === 'string') {
+        const body = (await response.json()) as { detail?: unknown; message?: unknown }
+        payload = body
+        if (typeof body.message === 'string') {
+          message = body.message
+        } else if (typeof body.detail === 'string') {
           message = body.detail
         }
       } catch {
         // Resposta sem JSON: mantém a mensagem padrão.
       }
-      throw new ApiError(response.status, message)
+      throw new ApiError(response.status, message, payload)
     }
 
     if (response.status === 204) {
