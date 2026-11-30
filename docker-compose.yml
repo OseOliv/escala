@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: escala-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-escala}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-escala}
+      POSTGRES_DB: ${POSTGRES_DB:-escala}
+    ports:
+      - "5432:5432"
+    volumes:
+      - escala_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-escala} -d ${POSTGRES_DB:-escala}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  escala_pgdata:
