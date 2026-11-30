@@ -26,6 +26,12 @@ from app.schemas.employee import (
     Restrictions,
 )
 from app.schemas.legal import LegalReference
+from app.schemas.schedule import (
+    RuleViolationRead,
+    ScheduleValidationRequest,
+    ScheduleValidationResponse,
+    ShiftPreviewInput,
+)
 
 __all__ = [
     "CompanyRead",
@@ -44,6 +50,10 @@ __all__ = [
     "RegisterCompanyRequest",
     "RegisterCompanyResponse",
     "Restrictions",
+    "RuleViolationRead",
+    "ScheduleValidationRequest",
+    "ScheduleValidationResponse",
+    "ShiftPreviewInput",
     "ShortNameStr",
     "TokenResponse",
     "UserCreate",
