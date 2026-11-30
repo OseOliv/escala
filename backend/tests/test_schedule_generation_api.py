@@ -1,9 +1,10 @@
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
 VALID_CPF = "52998224725"
+BRT = timezone(timedelta(hours=-3))
 
 
 def register_company(client: TestClient, name: str, cnpj: str, email: str) -> dict:
@@ -51,17 +52,25 @@ def create_employee(
     return response.json()
 
 
-def create_work_regime(client: TestClient, company: dict) -> dict:
+def create_work_regime(
+    client: TestClient,
+    company: dict,
+    *,
+    max_daily_hours: str = "8.00",
+    max_weekly_hours: str = "99.00",
+    min_intershift_hours: int = 11,
+    work_days: int = 31,
+) -> dict:
     response = client.post(
         "/api/v1/work-regimes",
         headers=auth_headers(company),
         json={
             "name": "Flex",
-            "work_days": 31,
+            "work_days": work_days,
             "off_days": 0,
-            "max_daily_hours": "8.00",
-            "max_weekly_hours": "99.00",
-            "min_intershift_hours": 11,
+            "max_daily_hours": max_daily_hours,
+            "max_weekly_hours": max_weekly_hours,
+            "min_intershift_hours": min_intershift_hours,
             "min_intrajornada_minutes_over_6h": 60,
             "min_intrajornada_minutes_4h_to_6h": 15,
             "min_dsr_hours": 24,
@@ -404,6 +413,51 @@ def test_generate_replace_false_filters_day_off_on_existing_work(client: TestCli
         by_date[key]["off" if assignment["is_day_off"] else "work"] += 1
     assert by_date["2026-01-04"] == {"work": 1, "off": 0}
     assert all(not (counts["work"] and counts["off"]) for counts in by_date.values())
+    assert all(validation["is_valid"] for validation in body["schedule"]["validation"])
+
+
+def test_generate_replace_false_filters_night_work_day_off_with_timezone(
+    client: TestClient,
+) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    flex = create_work_regime(
+        client,
+        company,
+        max_daily_hours="24.00",
+        min_intershift_hours=0,
+    )
+    employee0 = create_employee(
+        client,
+        company,
+        name="Colaborador 0",
+        restrictions={"unavailable_weekdays": [0, 1]},
+        work_regime_id=flex["id"],
+    )
+    for index in range(1, 7):
+        create_employee(client, company, name=f"Colaborador {index}")
+    schedule = create_schedule(client, company)
+    manual = add_manual_assignment(
+        client,
+        company,
+        schedule,
+        employee0["id"],
+        start_at=datetime(2026, 1, 4, 22, tzinfo=BRT),
+        end_at=datetime(2026, 1, 5, 6, tzinfo=BRT),
+    )
+
+    response = generate(
+        client,
+        company,
+        schedule["id"],
+        replace_existing=False,
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["generated_count"] == 31
+    assert body["day_off_count"] == 186 - 2
+    assert len(body["schedule"]["assignments"]) == 31 + 184 + 1
+    assert manual["id"] in {assignment["id"] for assignment in body["schedule"]["assignments"]}
     assert all(validation["is_valid"] for validation in body["schedule"]["validation"])
 
 

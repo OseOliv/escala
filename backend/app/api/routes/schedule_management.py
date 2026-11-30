@@ -702,6 +702,7 @@ def generate_schedule_for_month(
         generated_assignments, conflicts = filter_generated_day_offs(
             generated_assignments,
             existing_assignments,
+            timezone_name=payload.timezone,
         )
         if conflicts:
             conflict_ids = {employee_id for employee_id, _ in conflicts}
