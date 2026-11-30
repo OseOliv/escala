@@ -8,7 +8,6 @@ from app.api.deps import require_admin
 from app.core.database import get_db
 from app.domain.labor_rules import (
     EmployeeRestrictionsInput,
-    RegimeRules,
     ShiftInput,
     validate_schedule,
 )
@@ -18,22 +17,9 @@ from app.schemas.schedule import (
     ScheduleValidationResponse,
     ShiftPreviewInput,
 )
+from app.services.schedule_guardrails import restrictions_from_employee, to_regime_rules
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
-
-
-def _to_regime_rules(regime: WorkRegime) -> RegimeRules:
-    return RegimeRules(
-        name=regime.name,
-        work_days=regime.work_days,
-        off_days=regime.off_days,
-        max_daily_hours=regime.max_daily_hours,
-        max_weekly_hours=regime.max_weekly_hours,
-        min_intershift_hours=regime.min_intershift_hours,
-        min_intrajornada_minutes_over_6h=regime.min_intrajornada_minutes_over_6h,
-        min_intrajornada_minutes_4h_to_6h=regime.min_intrajornada_minutes_4h_to_6h,
-        min_dsr_hours=regime.min_dsr_hours,
-    )
 
 
 def _to_shift_inputs(shifts: list[ShiftPreviewInput]) -> tuple[ShiftInput, ...]:
@@ -46,27 +32,6 @@ def _to_shift_inputs(shifts: list[ShiftPreviewInput]) -> tuple[ShiftInput, ...]:
             is_day_off=shift.is_day_off,
         )
         for shift in shifts
-    )
-
-
-def _to_python_weekday(day: int) -> int:
-    """Converte 0=domingo..6=sábado (Tarefa 3) para 0=segunda..6=domingo."""
-    return (day - 1) % 7
-
-
-def _restrictions_from_employee(employee: Employee) -> EmployeeRestrictionsInput:
-    raw_weekdays = (employee.restrictions or {}).get("unavailable_weekdays", [])
-    if not isinstance(raw_weekdays, list) or any(
-        not isinstance(day, int) or isinstance(day, bool) or day < 0 or day > 6
-        for day in raw_weekdays
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Employee restrictions are invalid",
-        )
-
-    return EmployeeRestrictionsInput(
-        unavailable_weekdays=tuple(_to_python_weekday(day) for day in raw_weekdays)
     )
 
 
@@ -101,12 +66,12 @@ def validate_preview(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Employee not found",
             )
-        restrictions = _restrictions_from_employee(employee)
+        restrictions = restrictions_from_employee(employee)
 
     try:
         result = validate_schedule(
             shifts=_to_shift_inputs(payload.shifts),
-            regime=_to_regime_rules(regime),
+            regime=to_regime_rules(regime),
             restrictions=restrictions,
         )
     except ValueError as exc:

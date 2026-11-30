@@ -2,10 +2,12 @@
 import { computed, ref } from 'vue'
 
 import { useAuth } from '../stores/auth'
+import AuditLogsPanel from './AuditLogsPanel.vue'
 import CatalogPanel from './CatalogPanel.vue'
 import EmployeesPanel from './EmployeesPanel.vue'
 import LegalNotice from './LegalNotice.vue'
 import LegalReferencesPanel from './LegalReferencesPanel.vue'
+import SchedulesPanel from './SchedulesPanel.vue'
 import UsersPanel from './UsersPanel.vue'
 import WorkRegimesPanel from './WorkRegimesPanel.vue'
 
@@ -23,7 +25,9 @@ const adminTabs: Tab[] = [
   { id: 'employees', label: 'Colaboradores' },
   { id: 'catalog', label: 'Departamentos & Cargos' },
   { id: 'regimes', label: 'Regimes de Trabalho' },
+  { id: 'schedules', label: 'Escalas' },
   { id: 'users', label: 'Usuários' },
+  { id: 'audit', label: 'Auditoria' },
   { id: 'legal', label: 'Fontes Legais' },
 ]
 
@@ -88,7 +92,9 @@ const currentTab = computed(() =>
       <EmployeesPanel v-if="currentTab === 'employees'" />
       <CatalogPanel v-else-if="currentTab === 'catalog'" />
       <WorkRegimesPanel v-else-if="currentTab === 'regimes'" />
+      <SchedulesPanel v-else-if="currentTab === 'schedules'" />
       <UsersPanel v-else-if="currentTab === 'users'" />
+      <AuditLogsPanel v-else-if="currentTab === 'audit'" />
       <LegalReferencesPanel v-else-if="currentTab === 'legal'" />
 
       <section
