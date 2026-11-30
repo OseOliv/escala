@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api.routes import health
+from app.api.routes import auth, health, users
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -16,4 +19,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Remove o valor de campos sensíveis dos erros de validação."""
+    errors = []
+    for error in exc.errors():
+        sanitized = dict(error)
+        if any(part == "password" for part in error.get("loc", ())):
+            sanitized.pop("input", None)
+            sanitized.pop("ctx", None)
+        errors.append(sanitized)
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
 app.include_router(health.router)
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(users.router, prefix="/api/v1")
