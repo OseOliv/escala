@@ -187,7 +187,8 @@ onMounted(loadRegimes)
             <div>
               <h3 class="text-lg font-semibold">{{ regime.name }}</h3>
               <p class="text-sm text-slate-400">
-                {{ regime.work_days }} dias de trabalho · {{ regime.off_days }} de descanso
+                {{ regime.work_days }} dia{{ regime.work_days === 1 ? '' : 's' }} de trabalho ·
+                {{ regime.off_days }} dia{{ regime.off_days === 1 ? '' : 's' }} de descanso
               </p>
             </div>
             <span

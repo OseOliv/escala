@@ -145,8 +145,9 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 - **Departamentos e cargos:** nome único por empresa; ao remover, os colaboradores vinculados
   ficam sem o respectivo vínculo (sem apagar o colaborador).
 - **Regimes de trabalho:** a criação da empresa já cadastra `5x2` (40h/semana, 8h/dia), `6x1`
-  (44h/semana, 8h/dia) e `12x36` (36h/semana, 12h/dia, interjornada de 36h), com links oficiais
-  do Planalto. É possível criar novos regimes e ativar/desativar os existentes.
+  (44h/semana, 8h/dia) e `12x36` (12h/dia, ciclo de 12h de trabalho por 36h de descanso, teto
+  semanal de 48h e interjornada de 36h), com links oficiais do Planalto. É possível criar novos
+  regimes e ativar/desativar os existentes.
 - **Colaboradores:** podem ser vinculados a um usuário de login da mesma empresa, mas a tabela
   `employees` é separada de `users` para não misturar autenticação com dados trabalhistas.
   `department_id`, `job_role_id`, `work_regime_id` e `user_id` são validados contra a empresa do

@@ -39,18 +39,19 @@ DEFAULT_WORK_REGIMES: tuple[dict, ...] = (
     },
     {
         "name": "12x36",
-        "work_days": 12,
-        "off_days": 36,
+        "work_days": 1,
+        "off_days": 1,
         "max_daily_hours": Decimal("12.00"),
-        "max_weekly_hours": Decimal("36.00"),
+        "max_weekly_hours": Decimal("48.00"),
         "min_intershift_hours": 36,
         "min_intrajornada_minutes_over_6h": 60,
         "min_intrajornada_minutes_4h_to_6h": 15,
         "min_dsr_hours": 24,
         "legal_source_url": CLT_URL,
         "notes": (
-            "Doze horas de trabalho seguidas por 36 horas de descanso, nos termos do "
-            "CLT Art. 59-A, com intervalo intrajornada."
+            "Ciclo de 12 horas de trabalho seguidas por 36 horas de descanso (CLT Art. 59-A), "
+            "com intervalo intrajornada. Alterna um dia de plantão e um de folga; em semanas "
+            "com quatro plantões a jornada chega a 48h, teto semanal parametrizado."
         ),
         "is_active": True,
     },

@@ -116,8 +116,10 @@ def test_register_company_seeds_default_work_regimes(client: TestClient, company
 
     assert regimes["6x1"]["max_weekly_hours"] == "44.00"
 
+    assert regimes["12x36"]["work_days"] == 1
+    assert regimes["12x36"]["off_days"] == 1
     assert regimes["12x36"]["max_daily_hours"] == "12.00"
-    assert regimes["12x36"]["max_weekly_hours"] == "36.00"
+    assert regimes["12x36"]["max_weekly_hours"] == "48.00"
     assert regimes["12x36"]["min_intershift_hours"] == 36
 
     for regime in regimes.values():
