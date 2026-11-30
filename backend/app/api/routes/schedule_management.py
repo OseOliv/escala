@@ -222,6 +222,15 @@ def _validate_assignment_interval(
         )
 
 
+def _validate_assignment_period(schedule: ShiftSchedule, start_at: datetime) -> None:
+    """O turno pode terminar no mês seguinte, mas deve começar no mês da escala."""
+    if start_at.year != schedule.year or start_at.month != schedule.month:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="O início do turno deve estar no mês e ano da escala",
+        )
+
+
 @router.get("", response_model=list[ScheduleRead])
 def list_schedules(
     db: Annotated[Session, Depends(get_db)],
@@ -364,6 +373,7 @@ def create_assignment(
 
     company = _get_company(db, current_user.company_id)
     employee = _get_employee(db, payload.employee_id, current_user.company_id)
+    _validate_assignment_period(schedule, payload.start_at)
     assignment_id = uuid4()
     replacement = ShiftInput(
         id=str(assignment_id),
@@ -462,6 +472,8 @@ def update_assignment(
     new_break = data.get("break_minutes", assignment.break_minutes)
     new_is_day_off = data.get("is_day_off", assignment.is_day_off)
     _validate_assignment_interval(new_start, new_end, new_break)
+    if "start_at" in data:
+        _validate_assignment_period(schedule, data["start_at"])
 
     replacement = ShiftInput(
         id=str(assignment.id),

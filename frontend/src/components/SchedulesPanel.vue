@@ -156,6 +156,18 @@ function buildDateTime(date: Date, time: string): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hours, minutes)
 }
 
+function toLocalIso(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const offsetMinutes = -date.getTimezoneOffset()
+  const sign = offsetMinutes >= 0 ? '+' : '-'
+  const absoluteOffset = Math.abs(offsetMinutes)
+  return [
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:00`,
+    `${sign}${pad(Math.floor(absoluteOffset / 60))}:${pad(absoluteOffset % 60)}`,
+  ].join('')
+}
+
 function isCurrentMonth(date: Date): boolean {
   return date.getMonth() === loadedMonth.value - 1
 }
@@ -361,8 +373,8 @@ async function submitAssignment(): Promise<void> {
 
   const payload = {
     employee_id: selectedEmployee.value.id,
-    start_at: assignmentStart.toISOString(),
-    end_at: assignmentEnd.toISOString(),
+    start_at: toLocalIso(assignmentStart),
+    end_at: toLocalIso(assignmentEnd),
     break_minutes: isDayOff.value ? 0 : Number(breakMinutes.value),
     is_day_off: isDayOff.value,
     notes: notes.value.trim() || null,

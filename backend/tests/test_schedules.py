@@ -208,6 +208,54 @@ def test_assignment_create_guardrail_blocks_error_with_legal_reference(
     assert detail.json()["assignments"] == []
 
 
+def test_assignment_must_start_in_schedule_month(client: TestClient) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    schedule = create_schedule(client, company, year=2026, month=4)
+    employee = create_employee(client, company)
+
+    may_shift = client.post(
+        f"/api/v1/schedules/{schedule['id']}/assignments",
+        headers=auth_headers(company),
+        json=assignment_payload(
+            employee["id"],
+            datetime(2026, 5, 4, 8, tzinfo=UTC),
+            datetime(2026, 5, 4, 17, tzinfo=UTC),
+        ),
+    )
+    assert may_shift.status_code == 422, may_shift.text
+    assert "mês e ano da escala" in may_shift.json()["detail"]
+
+    detail = client.get(
+        f"/api/v1/schedules/{schedule['id']}",
+        headers=auth_headers(company),
+    )
+    assert detail.json()["assignments"] == []
+
+    crossing = add_assignment(
+        client,
+        company,
+        schedule["id"],
+        assignment_payload(
+            employee["id"],
+            datetime(2026, 4, 30, 23, tzinfo=UTC),
+            datetime(2026, 5, 1, 7, tzinfo=UTC),
+        ),
+    )
+    assert crossing["assignment"]["start_at"].startswith("2026-04-30T23:00:00")
+    assert crossing["assignment"]["end_at"].startswith("2026-05-01T07:00:00")
+
+    moved = client.patch(
+        f"/api/v1/schedules/{schedule['id']}/assignments/{crossing['assignment']['id']}",
+        headers=auth_headers(company),
+        json={
+            "start_at": datetime(2026, 5, 4, 8, tzinfo=UTC).isoformat(),
+            "end_at": datetime(2026, 5, 4, 17, tzinfo=UTC).isoformat(),
+        },
+    )
+    assert moved.status_code == 422, moved.text
+    assert "mês e ano da escala" in moved.json()["detail"]
+
+
 def test_warning_does_not_block_and_appears_in_validation(client: TestClient) -> None:
     company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
     schedule = create_schedule(client, company)
@@ -609,8 +657,29 @@ def test_audit_logs_filter_order_and_no_cpf(client: TestClient) -> None:
     assert len(filtered) == 1
     assert filtered[0]["entity_id"] == assignment_id
 
-    limited = list_audit_logs(client, company, limit=1)
-    assert len(limited) == 1
+    limited = list_audit_logs(client, company, limit=50)
+    assert len(limited) == 2
+
+    too_small = client.get(
+        "/api/v1/audit-logs",
+        headers=auth_headers(company),
+        params={"limit": 49},
+    )
+    assert too_small.status_code == 422
+
+    too_large = client.get(
+        "/api/v1/audit-logs",
+        headers=auth_headers(company),
+        params={"limit": 201},
+    )
+    assert too_large.status_code == 422
+
+    maximum = client.get(
+        "/api/v1/audit-logs",
+        headers=auth_headers(company),
+        params={"limit": 200},
+    )
+    assert maximum.status_code == 200
 
     raw = client.get("/api/v1/audit-logs", headers=auth_headers(company)).text
     assert VALID_CPF not in raw

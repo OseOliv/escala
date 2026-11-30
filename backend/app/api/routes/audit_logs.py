@@ -19,7 +19,7 @@ def list_audit_logs(
     current_user: Annotated[User, Depends(require_admin)],
     entity_type: str | None = None,
     entity_id: UUID | None = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    limit: Annotated[int, Query(ge=50, le=200)] = 50,
 ) -> list[AuditLogRead]:
     query = select(AuditLog).where(AuditLog.company_id == current_user.company_id)
     if entity_type is not None:

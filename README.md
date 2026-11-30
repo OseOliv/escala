@@ -228,6 +228,8 @@ Exemplo de requisição:
 - **Guardrails:** ao criar ou editar um turno, o backend monta a lista resultante do colaborador
   e roda o motor da Tarefa 4. O regime vem de `employee.work_regime_id`; se não houver, usa
   `company.default_work_regime` (o seed padrão é `5x2`). Sem regime configurado, retorna `422`.
+- **Período do turno:** o `start_at` precisa pertencer ao mês/ano da escala; o `end_at` pode
+  avançar para o mês seguinte (turno que vira a virada).
 - **Bloqueio:** violações `ERROR` retornam `422` com `message` e `violations` (código,
   severidade, artigo legal, mensagem e detalhes). `force=true` em rascunho permite salvar e
   registra `forced` e as violações na auditoria; em escala publicada, `force` é rejeitado e
@@ -238,7 +240,8 @@ Exemplo de requisição:
   escala; qualquer `ERROR` bloqueia com `422`. Se válida, grava `published_at`,
   `published_by_user_id` e auditoria `PUBLISH`.
 - **Auditoria:** `audit_logs` registra `CREATE`, `UPDATE`, `DELETE` e `PUBLISH` com
-  `actor_user_id`, `before_data` e `after_data`. Os snapshots usam IDs e horários, sem CPF.
+  `actor_user_id`, `before_data` e `after_data`. Os snapshots usam IDs e horários, sem CPF. O
+  filtro `limit` aceita de 50 a 200 registros (padrão 50).
 - **Frontend:** abas **Escalas** (seletor mês/ano, status, publicação, grade semanal por
   colaborador e painel para criar/editar/folga/excluir turnos) e **Auditoria** (tabela com
   data/hora, ação, entidade e resumo da alteração).
