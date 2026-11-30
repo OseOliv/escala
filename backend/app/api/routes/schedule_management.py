@@ -597,7 +597,7 @@ def generate_schedule_for_month(
     payload: ScheduleGenerateRequest,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_admin)],
-) -> ScheduleGenerateResponse:
+) -> ScheduleGenerateResponse | JSONResponse:
     schedule = _get_schedule(db, schedule_id, current_user.company_id)
     if schedule.status == ScheduleStatus.PUBLISHED:
         raise HTTPException(
@@ -719,6 +719,22 @@ def generate_schedule_for_month(
                 break_minutes=generated.break_minutes,
                 is_day_off=generated.is_day_off,
             )
+        )
+
+    db.flush()
+    try:
+        combined_validations = validate_all_employees(db, schedule, company)
+    except HTTPException:
+        db.rollback()
+        raise
+    if has_errors(combined_validations):
+        db.rollback()
+        return _blocked_response(
+            combined_validations,
+            (
+                "A escala combinada possui violações trabalhistas. Ajuste os turnos "
+                "existentes ou use replace_existing=true."
+            ),
         )
 
     summary = {

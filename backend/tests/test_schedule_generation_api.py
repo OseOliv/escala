@@ -278,6 +278,57 @@ def test_generate_requires_admin(client: TestClient) -> None:
     assert response.status_code == 403
 
 
+def test_generate_replace_false_rejects_invalid_combination(client: TestClient) -> None:
+    company, schedule, employees = setup_company_with_employees(client)
+    manual = [
+        add_manual_assignment(client, company, schedule, employee["id"]) for employee in employees
+    ]
+
+    response = generate(
+        client,
+        company,
+        schedule["id"],
+        replace_existing=False,
+    )
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert "escala combinada" in body["message"].lower()
+    codes = {violation["code"] for violation in body["violations"]}
+    assert "OVERLAPPING_SHIFTS" in codes
+
+    detail = client.get(
+        f"/api/v1/schedules/{schedule['id']}",
+        headers=auth_headers(company),
+    )
+    assert {assignment["id"] for assignment in detail.json()["assignments"]} == {
+        assignment["id"] for assignment in manual
+    }
+
+
+def test_generate_replace_false_allows_valid_combination(client: TestClient) -> None:
+    company, schedule, employees = setup_company_with_employees(client, count=8)
+    manual = add_manual_assignment(client, company, schedule, employees[7]["id"])
+    selected_ids = [employee["id"] for employee in employees[:7]]
+
+    response = generate(
+        client,
+        company,
+        schedule["id"],
+        employee_ids=selected_ids,
+        replace_existing=False,
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["employee_count"] == 7
+    assert body["generated_count"] == 31
+    assert body["day_off_count"] == 186
+    assert len(body["schedule"]["assignments"]) == 31 + 186 + 1
+    assert manual["id"] in {assignment["id"] for assignment in body["schedule"]["assignments"]}
+    assert all(validation["is_valid"] for validation in body["schedule"]["validation"])
+
+
 def test_generate_validates_payload_and_active_employees(client: TestClient) -> None:
     company, schedule, _employees = setup_company_with_employees(client)
 
