@@ -32,14 +32,40 @@ def create_employee(
     name: str,
     cpf: str | None = None,
     is_active: bool = True,
+    restrictions: dict | None = None,
+    work_regime_id: str | None = None,
 ) -> dict:
     payload: dict = {"name": name, "is_active": is_active}
     if cpf is not None:
         payload["cpf"] = cpf
+    if restrictions is not None:
+        payload["restrictions"] = restrictions
+    if work_regime_id is not None:
+        payload["work_regime_id"] = work_regime_id
     response = client.post(
         "/api/v1/employees",
         headers=auth_headers(company),
         json=payload,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_work_regime(client: TestClient, company: dict) -> dict:
+    response = client.post(
+        "/api/v1/work-regimes",
+        headers=auth_headers(company),
+        json={
+            "name": "Flex",
+            "work_days": 31,
+            "off_days": 0,
+            "max_daily_hours": "8.00",
+            "max_weekly_hours": "99.00",
+            "min_intershift_hours": 11,
+            "min_intrajornada_minutes_over_6h": 60,
+            "min_intrajornada_minutes_4h_to_6h": 15,
+            "min_dsr_hours": 24,
+        },
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -84,14 +110,19 @@ def add_manual_assignment(
     company: dict,
     schedule: dict,
     employee_id: str,
+    *,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
 ) -> dict:
+    start = start_at or datetime(2026, 1, 5, 8, tzinfo=UTC)
+    end = end_at or datetime(2026, 1, 5, 17, tzinfo=UTC)
     response = client.post(
         f"/api/v1/schedules/{schedule['id']}/assignments",
         headers=auth_headers(company),
         json={
             "employee_id": employee_id,
-            "start_at": datetime(2026, 1, 5, 8, tzinfo=UTC).isoformat(),
-            "end_at": datetime(2026, 1, 5, 17, tzinfo=UTC).isoformat(),
+            "start_at": start.isoformat(),
+            "end_at": end.isoformat(),
             "break_minutes": 60,
         },
     )
@@ -326,6 +357,53 @@ def test_generate_replace_false_allows_valid_combination(client: TestClient) -> 
     assert body["day_off_count"] == 186
     assert len(body["schedule"]["assignments"]) == 31 + 186 + 1
     assert manual["id"] in {assignment["id"] for assignment in body["schedule"]["assignments"]}
+    assert all(validation["is_valid"] for validation in body["schedule"]["validation"])
+
+
+def test_generate_replace_false_filters_day_off_on_existing_work(client: TestClient) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    flex = create_work_regime(client, company)
+    employee0 = create_employee(
+        client,
+        company,
+        name="Colaborador 0",
+        restrictions={"unavailable_weekdays": [0]},
+        work_regime_id=flex["id"],
+    )
+    for index in range(1, 7):
+        create_employee(client, company, name=f"Colaborador {index}")
+    schedule = create_schedule(client, company)
+    manual = add_manual_assignment(
+        client,
+        company,
+        schedule,
+        employee0["id"],
+        start_at=datetime(2026, 1, 4, 8, tzinfo=UTC),
+        end_at=datetime(2026, 1, 4, 17, tzinfo=UTC),
+    )
+
+    response = generate(
+        client,
+        company,
+        schedule["id"],
+        replace_existing=False,
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["generated_count"] == 31
+    assert body["day_off_count"] == 186 - 1
+    assert len(body["schedule"]["assignments"]) == 31 + 185 + 1
+    assert manual["id"] in {assignment["id"] for assignment in body["schedule"]["assignments"]}
+
+    by_date = defaultdict(lambda: {"work": 0, "off": 0})
+    for assignment in body["schedule"]["assignments"]:
+        if assignment["employee_id"] != employee0["id"]:
+            continue
+        key = assignment["start_at"][:10]
+        by_date[key]["off" if assignment["is_day_off"] else "work"] += 1
+    assert by_date["2026-01-04"] == {"work": 1, "off": 0}
+    assert all(not (counts["work"] and counts["off"]) for counts in by_date.values())
     assert all(validation["is_valid"] for validation in body["schedule"]["validation"])
 
 

@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,7 @@ from app.schemas.schedule_management import (
     ShiftAssignmentRead,
     ShiftAssignmentUpdate,
 )
+from app.services.schedule_generation import filter_generated_day_offs
 from app.services.schedule_guardrails import (
     EmployeeValidation,
     has_errors,
@@ -689,17 +690,46 @@ def generate_schedule_for_month(
             detail=str(exc),
         ) from exc
 
-    previous_count = (
-        db.scalar(
-            select(func.count())
-            .select_from(ShiftAssignment)
-            .where(
-                ShiftAssignment.schedule_id == schedule.id,
-                ShiftAssignment.company_id == current_user.company_id,
-            )
+    existing_assignments = db.scalars(
+        select(ShiftAssignment).where(
+            ShiftAssignment.schedule_id == schedule.id,
+            ShiftAssignment.company_id == current_user.company_id,
         )
-        or 0
-    )
+    ).all()
+    previous_count = len(existing_assignments)
+    generated_assignments = list(generation.assignments)
+    if not payload.replace_existing:
+        generated_assignments, conflicts = filter_generated_day_offs(
+            generated_assignments,
+            existing_assignments,
+        )
+        if conflicts:
+            conflict_ids = {employee_id for employee_id, _ in conflicts}
+            name_rows = db.execute(
+                select(Employee.id, Employee.name).where(
+                    Employee.id.in_(conflict_ids),
+                    Employee.company_id == current_user.company_id,
+                )
+            ).all()
+            names = {str(employee_id): name for employee_id, name in name_rows}
+            return JSONResponse(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                content={
+                    "message": (
+                        "A escala combinada tem folga existente e turno gerado no mesmo "
+                        "dia. Use replace_existing=true ou remova a folga existente."
+                    ),
+                    "conflicts": [
+                        {
+                            "employee_id": str(employee_id),
+                            "employee_name": names.get(str(employee_id)),
+                            "date": day.isoformat(),
+                        }
+                        for employee_id, day in conflicts
+                    ],
+                },
+            )
+
     if payload.replace_existing:
         db.execute(
             delete(ShiftAssignment).where(
@@ -708,7 +738,7 @@ def generate_schedule_for_month(
             )
         )
 
-    for generated in generation.assignments:
+    for generated in generated_assignments:
         db.add(
             ShiftAssignment(
                 company_id=current_user.company_id,
@@ -720,6 +750,9 @@ def generate_schedule_for_month(
                 is_day_off=generated.is_day_off,
             )
         )
+
+    generated_count = sum(1 for assignment in generated_assignments if not assignment.is_day_off)
+    day_off_count = sum(1 for assignment in generated_assignments if assignment.is_day_off)
 
     db.flush()
     try:
@@ -739,8 +772,8 @@ def generate_schedule_for_month(
 
     summary = {
         "employee_count": len(candidates),
-        "generated_count": generation.generated_count,
-        "day_off_count": generation.day_off_count,
+        "generated_count": generated_count,
+        "day_off_count": day_off_count,
         "elapsed_ms": generation.elapsed_ms,
         "solver_status": generation.solver_status,
         "replace_existing": payload.replace_existing,
@@ -763,8 +796,8 @@ def generate_schedule_for_month(
         schedule=_schedule_detail(db, schedule, company),
         solver_status=generation.solver_status,
         elapsed_ms=generation.elapsed_ms,
-        generated_count=generation.generated_count,
-        day_off_count=generation.day_off_count,
+        generated_count=generated_count,
+        day_off_count=day_off_count,
         employee_count=len(candidates),
     )
 
