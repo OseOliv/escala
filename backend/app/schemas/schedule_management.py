@@ -1,24 +1,12 @@
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Any
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.time import ensure_utc
 from app.models import ScheduleStatus
+from app.schemas.common import UTCDateTime, UTCDateTimeOptional
 from app.schemas.schedule import RuleViolationRead
-
-
-def _utc(value: datetime) -> datetime:
-    return ensure_utc(value)
-
-
-def _utc_optional(value: datetime | None) -> datetime | None:
-    return ensure_utc(value) if value is not None else None
-
-
-UTCDateTime = Annotated[datetime, AfterValidator(_utc)]
-UTCDateTimeOptional = Annotated[datetime | None, AfterValidator(_utc_optional)]
 
 
 class ScheduleCreate(BaseModel):

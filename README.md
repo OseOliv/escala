@@ -33,8 +33,10 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
   interjornada, dias consecutivos, DSR e restrições individuais) com endpoint de pré-validação.
 - Escalas mensais com grade por colaborador, guardrails em tempo real, publicação e trilha de
   auditoria das alterações.
+- Portal do funcionário somente leitura, com visão semanal/mensal da escala publicada e
+  exportação autenticada para calendário `.ics`.
 - Frontend com abas de Colaboradores, Departamentos & Cargos, Regimes de Trabalho, Escalas,
-  Usuários, Auditoria e Fontes Legais para `ADMIN`; visão somente leitura + Fontes Legais para
+  Usuários, Auditoria e Fontes Legais para `ADMIN`; **Minha Escala** e Fontes Legais para
   `EMPLOYEE`.
 
 ## Estrutura
@@ -45,9 +47,10 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── deps.py           # autenticação e RBAC reutilizáveis
-│   │   │   └── routes/           # health, auth, cadastros, escalas, auditoria e validação
+│   │   │   └── routes/           # health, auth, cadastros, escalas, auditoria, portal e validação
 │   │   ├── core/                 # config, banco, segurança e validadores (CPF/CNPJ)
 │   │   ├── domain/labor_rules/   # motor puro de regras trabalhistas (sem banco/FastAPI)
+│   │   ├── domain/ics.py         # gerador iCalendar puro (RFC 5545)
 │   │   ├── services/             # guardrails de escalas persistidas
 │   │   ├── models/               # Company, User, cadastros, ShiftSchedule, ShiftAssignment e AuditLog
 │   │   ├── schemas/              # contratos Pydantic por domínio
@@ -59,8 +62,8 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                  # cliente HTTP (auth, users, cadastros, escalas e auditoria)
-│   │   ├── components/           # login, dashboard, cadastros, escalas e auditoria
+│   │   ├── api/                  # cliente HTTP (auth, users, cadastros, escalas, auditoria e portal)
+│   │   ├── components/           # login, dashboard, cadastros, escalas, auditoria e portal
 │   │   ├── stores/               # estado de autenticação
 │   │   ├── App.vue
 │   │   └── main.ts
@@ -125,6 +128,9 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
    - `POST /api/v1/schedules/{id}/assignments` — cria turno com guardrail;
    - `PATCH/DELETE /api/v1/schedules/{id}/assignments/{assignment_id}` — altera/remove turno;
    - `GET /api/v1/audit-logs` — trilha de auditoria (somente `ADMIN`);
+   - `GET /api/v1/my-schedule/periods` — períodos publicados do colaborador autenticado;
+   - `GET /api/v1/my-schedule?year=YYYY&month=MM` — escala publicada do colaborador;
+   - `GET /api/v1/my-schedule/export.ics?year=YYYY&month=MM` — calendário `.ics` autenticado;
    - `POST /api/v1/schedules/validate-preview` — pré-validação de turnos (somente `ADMIN`);
    - `GET /docs` — documentação interativa.
 
@@ -245,6 +251,26 @@ Exemplo de requisição:
 - **Frontend:** abas **Escalas** (seletor mês/ano, status, publicação, grade semanal por
   colaborador e painel para criar/editar/folga/excluir turnos) e **Auditoria** (tabela com
   data/hora, ação, entidade e resumo da alteração).
+
+## Portal do funcionário e exportação `.ics`
+
+- **Acesso:** `GET /my-schedule/*` usa `get_current_user` (sem exigir `ADMIN`) e resolve o
+  colaborador por `(Employee.user_id, Employee.company_id)`. Não existe parâmetro
+  `employee_id`; escalas `DRAFT` nunca aparecem; sem vínculo, retorna `404` com
+  `Employee profile not linked to this user`.
+- **Dados:** `GET /my-schedule/periods` lista apenas escalas publicadas com turnos do próprio
+  colaborador, da mais recente para a mais antiga. `GET /my-schedule` devolve perfil sem CPF
+  (nome, departamento, cargo e regime), dados da escala, turnos do colaborador e resumo do mês
+  (`work_shifts_count`, `day_off_count`, `total_worked_minutes`).
+- **`.ics`:** `GET /my-schedule/export.ics` gera um calendário RFC 5545 com `UID` determinístico,
+  `DTSTART`/`DTEND` em UTC, `SUMMARY:Turno de trabalho`, intervalo/observações e evento de dia
+  inteiro `Folga (DSR)`. Textos são escapados (`\\`, `;`, `,` e CR/LF), impedindo injeção de
+  propriedades. A resposta usa `Content-Type: text/calendar; charset=utf-8` e
+  `Content-Disposition: attachment; filename="escala-YYYY-MM.ics"`.
+- **Frontend:** aba **Minha Escala** mobile-first, com seletor de períodos publicados, visão
+  semanal (navegação) e mensal (lista), destaque de entrada/saída, intervalo e DSR, cards de
+  resumo e download do `.ics` via `fetch` autenticado + `Blob` (token nunca vai na URL).
+- Esta tarefa não cria tabelas nem migrações.
 
 ## Testes e qualidade
 
