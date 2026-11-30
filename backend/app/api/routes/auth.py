@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.defaults import DEFAULT_WORK_REGIMES
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models import Company, User, UserRole
+from app.models import Company, User, UserRole, WorkRegime
 from app.schemas import (
     CompanyRead,
     LoginRequest,
@@ -51,6 +52,9 @@ def register_company(
     company = Company(name=payload.company_name.strip(), cnpj=cnpj)
     db.add(company)
     db.flush()
+
+    for regime in DEFAULT_WORK_REGIMES:
+        db.add(WorkRegime(company_id=company.id, **regime))
 
     user = User(
         company_id=company.id,
