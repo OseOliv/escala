@@ -122,7 +122,8 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
    - `GET/POST /api/v1/schedules` — escalas mensais (somente `ADMIN`);
    - `GET /api/v1/schedules/{id}` — escala com turnos e validação por colaborador;
    - `POST /api/v1/schedules/{id}/publish` — publica a escala após revalidar todos os turnos;
-   - `POST/PATCH/DELETE /api/v1/schedules/{id}/assignments` — turnos com guardrails;
+   - `POST /api/v1/schedules/{id}/assignments` — cria turno com guardrail;
+   - `PATCH/DELETE /api/v1/schedules/{id}/assignments/{assignment_id}` — altera/remove turno;
    - `GET /api/v1/audit-logs` — trilha de auditoria (somente `ADMIN`);
    - `POST /api/v1/schedules/validate-preview` — pré-validação de turnos (somente `ADMIN`);
    - `GET /docs` — documentação interativa.
