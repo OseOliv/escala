@@ -22,6 +22,7 @@ const actionLabels: Record<AuditAction, string> = {
   UPDATE: 'Alteração',
   DELETE: 'Exclusão',
   PUBLISH: 'Publicação',
+  GENERATE: 'Geração',
 }
 
 const actionClasses: Record<AuditAction, string> = {
@@ -29,6 +30,7 @@ const actionClasses: Record<AuditAction, string> = {
   UPDATE: 'bg-sky-500/15 text-sky-300',
   DELETE: 'bg-rose-500/15 text-rose-300',
   PUBLISH: 'bg-amber-500/15 text-amber-300',
+  GENERATE: 'bg-violet-500/15 text-violet-300',
 }
 
 const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -59,6 +61,19 @@ const statusLabels: Record<string, string> = {
 
 function summarize(log: AuditLog): string {
   const data = log.after_data ?? log.before_data ?? {}
+  if (log.action === 'GENERATE') {
+    const generated =
+      typeof data.generated_count === 'number' ? data.generated_count : 0
+    const employees =
+      typeof data.employee_count === 'number' ? data.employee_count : 0
+    const elapsed =
+      typeof data.elapsed_ms === 'number' ? `${Math.round(data.elapsed_ms)} ms` : ''
+    return [
+      `${generated} turnos`,
+      `${employees} colaboradores`,
+      elapsed,
+    ].filter(Boolean).join(' · ')
+  }
   if (log.entity_type === 'shift_schedule') {
     const period =
       typeof data.year === 'number' && typeof data.month === 'number'

@@ -40,6 +40,11 @@ from app.schemas.schedule import (
     ScheduleValidationResponse,
     ShiftPreviewInput,
 )
+from app.schemas.schedule_generation import (
+    ScheduleGenerateRequest,
+    ScheduleGenerateResponse,
+    ShiftTemplateSchema,
+)
 from app.schemas.schedule_management import (
     AssignmentMutationResponse,
     AuditLogRead,
@@ -81,6 +86,8 @@ __all__ = [
     "RuleViolationRead",
     "ScheduleCreate",
     "ScheduleDetailRead",
+    "ScheduleGenerateRequest",
+    "ScheduleGenerateResponse",
     "ScheduleRead",
     "ScheduleValidationRequest",
     "ScheduleValidationResponse",
@@ -88,6 +95,7 @@ __all__ = [
     "ShiftAssignmentRead",
     "ShiftAssignmentUpdate",
     "ShiftPreviewInput",
+    "ShiftTemplateSchema",
     "ShortNameStr",
     "TokenResponse",
     "UserCreate",

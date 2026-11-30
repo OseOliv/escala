@@ -35,6 +35,8 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
   auditoria das alterações.
 - Portal do funcionário somente leitura, com visão semanal/mensal da escala publicada e
   exportação autenticada para calendário `.ics`.
+- Gerador automático de escalas com OR-Tools CP-SAT, cobertura mínima, guardrails trabalhistas,
+  balanceamento e benchmark de 200 colaboradores abaixo de 5 segundos.
 - Frontend com abas de Colaboradores, Departamentos & Cargos, Regimes de Trabalho, Escalas,
   Usuários, Auditoria e Fontes Legais para `ADMIN`; **Minha Escala** e Fontes Legais para
   `EMPLOYEE`.
@@ -51,6 +53,7 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   │   ├── core/                 # config, banco, segurança e validadores (CPF/CNPJ)
 │   │   ├── domain/labor_rules/   # motor puro de regras trabalhistas (sem banco/FastAPI)
 │   │   ├── domain/ics.py         # gerador iCalendar puro (RFC 5545)
+│   │   ├── domain/schedule_generator/  # otimizador CP-SAT puro (OR-Tools)
 │   │   ├── services/             # guardrails de escalas persistidas
 │   │   ├── models/               # Company, User, cadastros, ShiftSchedule, ShiftAssignment e AuditLog
 │   │   ├── schemas/              # contratos Pydantic por domínio
@@ -125,6 +128,7 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
    - `GET/POST /api/v1/schedules` — escalas mensais (somente `ADMIN`);
    - `GET /api/v1/schedules/{id}` — escala com turnos e validação por colaborador;
    - `POST /api/v1/schedules/{id}/publish` — publica a escala após revalidar todos os turnos;
+   - `POST /api/v1/schedules/{id}/generate` — gera a escala automaticamente com OR-Tools;
    - `POST /api/v1/schedules/{id}/assignments` — cria turno com guardrail;
    - `PATCH/DELETE /api/v1/schedules/{id}/assignments/{assignment_id}` — altera/remove turno;
    - `GET /api/v1/audit-logs` — trilha de auditoria (somente `ADMIN`);
@@ -271,6 +275,29 @@ Exemplo de requisição:
   semanal (navegação) e mensal (lista), destaque de entrada/saída, intervalo e DSR, cards de
   resumo e download do `.ics` via `fetch` autenticado + `Blob` (token nunca vai na URL).
 - Esta tarefa não cria tabelas nem migrações.
+
+## Gerador automático com OR-Tools
+
+- **Módulo puro:** `app/domain/schedule_generator/` usa CP-SAT e não importa SQLAlchemy/FastAPI.
+  Recebe `year`, `month`, `timezone_name`, templates (`start_time`, `end_time`, intervalo e
+  `min_headcount`) e candidatos com regime, indisponibilidades e turno preferido.
+- **Modelo:** variáveis booleanas apenas para pares elegíveis por colaborador/dia/template;
+  no máximo um turno por dia; cobertura mínima por dia/template; elegibilidade por
+  `max_daily_hours` e intrajornada; incompatibilidades de interjornada (incluindo virada de
+  meia-noite e 36h do `12x36`); limite semanal por semana ISO; janelas de `work_days + 1` dias;
+  indisponibilidades; objetivo que minimiza turnos extras, equilibra a carga e prioriza
+  `preferred_shift`.
+- **Consistência:** o resultado é pós-validado pelo motor da Tarefa 4 para cada colaborador;
+  qualquer violação `ERROR` levanta `InfeasibleScheduleError`.
+- **Performance:** benchmark unitário de 200 colaboradores × 30 dias exige conclusão em menos
+  de 5 segundos; o solver usa limite padrão de 4 segundos e 8 workers.
+- **Endpoint:** `POST /api/v1/schedules/{id}/generate` (somente `ADMIN`, multi-tenant). Aceita
+  `shift_templates`, `employee_ids` opcional, `replace_existing`, `include_day_offs` e
+  `timezone`. Escala publicada → `409`; inviável → `422` sem alterar turnos; sucesso persiste
+  turnos/folgas atomicamente e grava auditoria `GENERATE` com contagens e `elapsed_ms`, sem CPF.
+- **Frontend:** botão **Gerar automaticamente** em escalas `DRAFT`, modal com modelos de turno
+  editáveis, opções de substituir turnos/incluir DSR, feedback de tempo/quantidade e recarga
+  imediata da grade.
 
 ## Testes e qualidade
 

@@ -7,6 +7,7 @@ import {
   createAssignment,
   createSchedule,
   deleteAssignment,
+  generateSchedule,
   getSchedule,
   listSchedules,
   publishSchedule,
@@ -16,6 +17,7 @@ import {
   type ScheduleDetail,
   type ScheduleValidationError,
   type ShiftAssignment,
+  type ShiftTemplate,
 } from '../api/schedules'
 import { useAuth } from '../stores/auth'
 import ViolationList from './ViolationList.vue'
@@ -66,6 +68,20 @@ const saving = ref(false)
 const error = ref('')
 const success = ref('')
 const violations = ref<RuleViolation[]>([])
+const generatorOpen = ref(false)
+const generating = ref(false)
+const generationError = ref('')
+const generatorTemplates = ref<ShiftTemplate[]>([
+  {
+    name: 'Manhã',
+    start_time: '08:00',
+    end_time: '17:00',
+    break_minutes: 60,
+    min_headcount: 1,
+  },
+])
+const replaceExisting = ref(true)
+const includeDayOffs = ref(true)
 
 const weekStart = ref(startOfWeekMonday(new Date(year.value, month.value - 1, 1)))
 
@@ -437,6 +453,82 @@ function nextWeek(): void {
   weekStart.value = next
 }
 
+function openGenerator(): void {
+  generatorTemplates.value = [
+    {
+      name: 'Manhã',
+      start_time: '08:00',
+      end_time: '17:00',
+      break_minutes: 60,
+      min_headcount: 1,
+    },
+  ]
+  replaceExisting.value = true
+  includeDayOffs.value = true
+  generationError.value = ''
+  error.value = ''
+  success.value = ''
+  violations.value = []
+  generatorOpen.value = true
+}
+
+function closeGenerator(): void {
+  if (generating.value) {
+    return
+  }
+  generatorOpen.value = false
+  generationError.value = ''
+}
+
+function addGeneratorTemplate(): void {
+  generatorTemplates.value.push({
+    name: 'Tarde',
+    start_time: '13:00',
+    end_time: '22:00',
+    break_minutes: 60,
+    min_headcount: 1,
+  })
+}
+
+function removeGeneratorTemplate(index: number): void {
+  if (generatorTemplates.value.length <= 1) {
+    return
+  }
+  generatorTemplates.value.splice(index, 1)
+}
+
+async function runGenerator(): Promise<void> {
+  const token = state.token
+  if (!token || !detail.value) {
+    return
+  }
+  generating.value = true
+  generationError.value = ''
+  try {
+    const result = await generateSchedule(token, detail.value.id, {
+      shift_templates: generatorTemplates.value.map((template) => ({
+        ...template,
+        name: template.name.trim(),
+      })),
+      replace_existing: replaceExisting.value,
+      include_day_offs: includeDayOffs.value,
+      timezone: 'America/Sao_Paulo',
+    })
+    generatorOpen.value = false
+    success.value = `${result.generated_count} turnos e ${result.day_off_count} folgas gerados em ${Math.round(
+      result.elapsed_ms,
+    )} ms (${result.solver_status}).`
+    await loadDetail()
+  } catch (err) {
+    generationError.value =
+      err instanceof ApiError
+        ? err.message
+        : 'Não foi possível gerar a escala automaticamente.'
+  } finally {
+    generating.value = false
+  }
+}
+
 onMounted(loadInitial)
 </script>
 
@@ -513,15 +605,24 @@ onMounted(loadInitial)
         <span v-if="detail.published_at" class="text-xs text-slate-400">
           Publicada em {{ formatDateTime(detail.published_at) }}
         </span>
-        <button
-          v-if="!isPublished"
-          type="button"
-          class="ml-auto rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
-          :disabled="saving"
-          @click="publish"
-        >
-          Publicar escala
-        </button>
+        <div v-if="!isPublished" class="ml-auto flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="rounded-lg border border-sky-500/50 px-3 py-2 text-sm font-semibold text-sky-200 transition hover:bg-sky-500/10 disabled:opacity-60"
+            :disabled="saving"
+            @click="openGenerator"
+          >
+            Gerar automaticamente
+          </button>
+          <button
+            type="button"
+            class="rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+            :disabled="saving"
+            @click="publish"
+          >
+            Publicar escala
+          </button>
+        </div>
       </div>
     </section>
 
@@ -707,6 +808,189 @@ onMounted(loadInitial)
         Escolha um mês e ano e clique em <strong>Criar escala</strong> para começar.
       </p>
     </section>
+
+    <div
+      v-if="generatorOpen"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-0 sm:p-4"
+      @click.self="closeGenerator"
+    >
+      <div
+        class="max-h-full w-full max-w-2xl overflow-y-auto border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-semibold">Gerar escala automaticamente</h3>
+            <p class="mt-1 text-sm text-slate-400">
+              Informe os modelos de turno. A geração roda os guardrails antes de salvar e
+              substitui os turnos do rascunho quando marcado.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="rounded-lg border border-slate-700 px-2 py-1 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+            :disabled="generating"
+            @click="closeGenerator"
+          >
+            Fechar
+          </button>
+        </div>
+
+        <p
+          v-if="generationError"
+          class="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200"
+          role="alert"
+        >
+          {{ generationError }}
+        </p>
+
+        <form class="mt-4 space-y-4" @submit.prevent="runGenerator">
+          <div class="space-y-3">
+            <div
+              v-for="(template, index) in generatorTemplates"
+              :key="index"
+              class="rounded-xl border border-slate-800 bg-slate-950/50 p-3"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-sm font-medium text-slate-200">Modelo {{ index + 1 }}</p>
+                <button
+                  type="button"
+                  class="rounded-md border border-rose-500/40 px-2 py-1 text-xs text-rose-200 transition hover:bg-rose-500/10 disabled:opacity-40"
+                  :disabled="generatorTemplates.length <= 1"
+                  @click="removeGeneratorTemplate(index)"
+                >
+                  Remover
+                </button>
+              </div>
+              <div class="mt-3 grid grid-cols-2 gap-3">
+                <div class="col-span-2">
+                  <label
+                    :for="`generator-name-${index}`"
+                    class="mb-1 block text-xs text-slate-400"
+                  >
+                    Nome
+                  </label>
+                  <input
+                    :id="`generator-name-${index}`"
+                    v-model="template.name"
+                    type="text"
+                    required
+                    placeholder="Ex.: Manhã"
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    :for="`generator-start-${index}`"
+                    class="mb-1 block text-xs text-slate-400"
+                  >
+                    Início
+                  </label>
+                  <input
+                    :id="`generator-start-${index}`"
+                    v-model="template.start_time"
+                    type="time"
+                    required
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    :for="`generator-end-${index}`"
+                    class="mb-1 block text-xs text-slate-400"
+                  >
+                    Fim
+                  </label>
+                  <input
+                    :id="`generator-end-${index}`"
+                    v-model="template.end_time"
+                    type="time"
+                    required
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    :for="`generator-break-${index}`"
+                    class="mb-1 block text-xs text-slate-400"
+                  >
+                    Intervalo (min)
+                  </label>
+                  <input
+                    :id="`generator-break-${index}`"
+                    v-model.number="template.break_minutes"
+                    type="number"
+                    min="0"
+                    required
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    :for="`generator-headcount-${index}`"
+                    class="mb-1 block text-xs text-slate-400"
+                  >
+                    Mín. pessoas
+                  </label>
+                  <input
+                    :id="`generator-headcount-${index}`"
+                    v-model.number="template.min_headcount"
+                    type="number"
+                    min="1"
+                    required
+                    class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="rounded-lg border border-dashed border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:border-sky-500 hover:text-sky-200"
+            @click="addGeneratorTemplate"
+          >
+            + Adicionar modelo de turno
+          </button>
+
+          <div class="space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3 text-sm text-slate-300">
+            <label class="flex items-center gap-2">
+              <input
+                v-model="replaceExisting"
+                type="checkbox"
+                class="h-4 w-4 rounded border-slate-700"
+              />
+              Substituir os turnos existentes do rascunho
+            </label>
+            <label class="flex items-center gap-2">
+              <input
+                v-model="includeDayOffs"
+                type="checkbox"
+                class="h-4 w-4 rounded border-slate-700"
+              />
+              Incluir folgas (DSR) nos dias sem turno
+            </label>
+          </div>
+
+          <div class="flex flex-wrap gap-3">
+            <button
+              type="submit"
+              class="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-60"
+              :disabled="generating || generatorTemplates.length === 0"
+            >
+              {{ generating ? 'Gerando...' : 'Gerar escala' }}
+            </button>
+            <button
+              type="button"
+              class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+              :disabled="generating"
+              @click="closeGenerator"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <div
       v-if="panelOpen && selectedEmployee && selectedDate"
