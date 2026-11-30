@@ -29,6 +29,8 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 - LGPD: o CPF é validado, armazenado apenas com os 11 dígitos e devolvido pela API somente
   mascarado (`***.***.***-XX`).
 - Painel de fontes legais oficiais (CF/88, CLT e MTE), acessível a qualquer usuário autenticado.
+- Motor puro de regras trabalhistas (sobreposição, jornada diária/semanal, intrajornada,
+  interjornada, dias consecutivos, DSR e restrições individuais) com endpoint de pré-validação.
 - Frontend com abas de Colaboradores, Departamentos & Cargos, Regimes de Trabalho, Usuários e
   Fontes Legais para `ADMIN`; visão somente leitura + Fontes Legais para `EMPLOYEE`.
 
@@ -40,8 +42,9 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── deps.py           # autenticação e RBAC reutilizáveis
-│   │   │   └── routes/           # health, auth, users, cadastros e fontes legais
+│   │   │   └── routes/           # health, auth, users, cadastros, fontes legais e validação
 │   │   ├── core/                 # config, banco, segurança e validadores (CPF/CNPJ)
+│   │   ├── domain/labor_rules/   # motor puro de regras trabalhistas (sem banco/FastAPI)
 │   │   ├── models/               # Company, User, Department, JobRole, WorkRegime e Employee
 │   │   ├── schemas/              # contratos Pydantic por domínio
 │   │   ├── legal_references.py   # catálogo curado de fontes oficiais
@@ -112,6 +115,7 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
    - `GET/POST/PATCH /api/v1/work-regimes` — regimes de trabalho (somente `ADMIN`);
    - `GET/POST/PATCH/DELETE /api/v1/employees` — colaboradores (somente `ADMIN`);
    - `GET /api/v1/legal-references` — fontes legais oficiais (qualquer usuário autenticado);
+   - `POST /api/v1/schedules/validate-preview` — pré-validação de turnos (somente `ADMIN`);
    - `GET /docs` — documentação interativa.
 
    As configurações são lidas de `backend/.env` ou do `.env` da raiz do projeto.
@@ -161,6 +165,50 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
   sábado) e `notes`.
 - **Fontes legais:** catálogo curado em `app/legal_references.py` com CF/88 Art. 7º XIII e XV,
   CLT Arts. 66, 67, 71 e 59-A, referência ao MTE e nota sobre escala 5x2 e CCT/ACT.
+
+## Motor de regras trabalhistas
+
+O pacote `app/domain/labor_rules/` é puro: não importa SQLAlchemy nem FastAPI e recebe apenas
+`RegimeRules`, `ShiftInput` e `EmployeeRestrictionsInput`. O endpoint
+`POST /api/v1/schedules/validate-preview` carrega o regime e as restrições da empresa do token,
+converte para esses tipos e devolve `is_valid` + `violations`, sem persistir nada.
+
+Regras implementadas:
+
+- `OVERLAPPING_SHIFTS`: turnos de trabalho não podem se sobrepor.
+- `MIN_INTRAJORNADA_BREAK`: intervalo mínimo conforme a duração total do turno (>6h e >4h até 6h).
+- `MAX_DAILY_HOURS` e `MAX_WEEKLY_HOURS`: horas efetivas rateadas proporcionalmente entre os
+  dias locais e semanas ISO que o turno atravessa; o intervalo é distribuído na proporção da
+  duração de cada trecho. O total efetivo de cada turno também é comparado ao limite diário,
+  cobrindo turnos noturnos longos que ficariam abaixo do limite em cada dia isolado.
+- `MIN_INTERSHIFT_REST`: descanso entre turnos consecutivos, inclusive na virada de meia-noite.
+- `MAX_CONSECUTIVE_WORK_DAYS`: sequência de datas trabalhadas acima de `work_days`.
+- `MIN_DSR`: janela de 7 dias consecutivos sem pausa de `min_dsr_hours` entre turnos.
+- `UNAVAILABLE_WEEKDAY`: verifica todos os dias tocados pelo turno (inclusive o dia de término,
+  quando a jornada atravessa a meia-noite); gera `WARNING`, sem invalidar a escala.
+
+Turnos com `is_day_off=true` são ignorados nas regras de trabalho. Datetimes precisam ter
+timezone; `end_at` deve ser posterior a `start_at` e `break_minutes` deve ser menor que a duração
+bruta. As restrições da Tarefa 3 usam `0=domingo..6=sábado`; o endpoint converte para a convenção
+Python (`0=segunda..6=domingo`) antes de chamar o motor.
+
+Exemplo de requisição:
+
+```json
+{
+  "work_regime_id": "00000000-0000-0000-0000-000000000000",
+  "employee_id": null,
+  "shifts": [
+    {
+      "id": "s1",
+      "start_at": "2026-01-05T08:00:00-03:00",
+      "end_at": "2026-01-05T17:00:00-03:00",
+      "break_minutes": 60,
+      "is_day_off": false
+    }
+  ]
+}
+```
 
 ## Testes e qualidade
 

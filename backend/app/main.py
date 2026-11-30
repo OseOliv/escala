@@ -11,6 +11,7 @@ from app.api.routes import (
     health,
     job_roles,
     legal_references,
+    schedules,
     users,
     work_regimes,
 )
@@ -54,3 +55,4 @@ app.include_router(job_roles.router, prefix="/api/v1")
 app.include_router(work_regimes.router, prefix="/api/v1")
 app.include_router(employees.router, prefix="/api/v1")
 app.include_router(legal_references.router, prefix="/api/v1")
+app.include_router(schedules.router, prefix="/api/v1")
