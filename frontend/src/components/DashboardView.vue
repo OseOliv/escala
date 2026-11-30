@@ -7,6 +7,7 @@ import CatalogPanel from './CatalogPanel.vue'
 import EmployeesPanel from './EmployeesPanel.vue'
 import LegalNotice from './LegalNotice.vue'
 import LegalReferencesPanel from './LegalReferencesPanel.vue'
+import MySchedulePanel from './MySchedulePanel.vue'
 import SchedulesPanel from './SchedulesPanel.vue'
 import UsersPanel from './UsersPanel.vue'
 import WorkRegimesPanel from './WorkRegimesPanel.vue'
@@ -32,7 +33,7 @@ const adminTabs: Tab[] = [
 ]
 
 const employeeTabs: Tab[] = [
-  { id: 'readonly', label: 'Meu perfil' },
+  { id: 'my-schedule', label: 'Minha Escala' },
   { id: 'legal', label: 'Fontes Legais' },
 ]
 
@@ -96,17 +97,7 @@ const currentTab = computed(() =>
       <UsersPanel v-else-if="currentTab === 'users'" />
       <AuditLogsPanel v-else-if="currentTab === 'audit'" />
       <LegalReferencesPanel v-else-if="currentTab === 'legal'" />
-
-      <section
-        v-else-if="currentTab === 'readonly'"
-        class="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 sm:p-8"
-      >
-        <h2 class="text-2xl font-semibold">Perfil somente leitura</h2>
-        <p class="mt-2 max-w-2xl text-slate-300">
-          Seu acesso é de colaborador. Em breve você poderá consultar sua escala por aqui; este
-          portal entra na próxima etapa do projeto. Enquanto isso, consulte a aba Fontes Legais.
-        </p>
-      </section>
+      <MySchedulePanel v-else-if="currentTab === 'my-schedule'" />
 
       <LegalNotice />
     </main>

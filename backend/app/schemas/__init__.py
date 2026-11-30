@@ -26,6 +26,14 @@ from app.schemas.employee import (
     Restrictions,
 )
 from app.schemas.legal import LegalReference
+from app.schemas.my_schedule import (
+    MyAssignmentRead,
+    MyEmployeeProfileRead,
+    MyMonthSummaryRead,
+    MyScheduleInfoRead,
+    MySchedulePeriodRead,
+    MyScheduleResponse,
+)
 from app.schemas.schedule import (
     RuleViolationRead,
     ScheduleValidationRequest,
@@ -60,6 +68,12 @@ __all__ = [
     "JobRoleUpdate",
     "LegalReference",
     "LoginRequest",
+    "MyAssignmentRead",
+    "MyEmployeeProfileRead",
+    "MyMonthSummaryRead",
+    "MyScheduleInfoRead",
+    "MySchedulePeriodRead",
+    "MyScheduleResponse",
     "NameStr",
     "RegisterCompanyRequest",
     "RegisterCompanyResponse",

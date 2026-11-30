@@ -12,6 +12,7 @@ from app.api.routes import (
     health,
     job_roles,
     legal_references,
+    my_schedule,
     schedule_management,
     schedules,
     users,
@@ -60,3 +61,4 @@ app.include_router(legal_references.router, prefix="/api/v1")
 app.include_router(schedules.router, prefix="/api/v1")
 app.include_router(schedule_management.router, prefix="/api/v1")
 app.include_router(audit_logs.router, prefix="/api/v1")
+app.include_router(my_schedule.router, prefix="/api/v1")
