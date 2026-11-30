@@ -1,6 +1,6 @@
 import { apiFetch } from './client'
 
-export type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'PUBLISH'
+export type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'PUBLISH' | 'GENERATE'
 
 export interface AuditLog {
   id: string

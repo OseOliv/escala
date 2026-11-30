@@ -81,6 +81,31 @@ export interface ScheduleValidationError {
   employees: EmployeeValidation[]
 }
 
+export interface ShiftTemplate {
+  name: string
+  start_time: string
+  end_time: string
+  break_minutes: number
+  min_headcount: number
+}
+
+export interface GenerateSchedulePayload {
+  shift_templates: ShiftTemplate[]
+  employee_ids?: string[] | null
+  replace_existing?: boolean
+  include_day_offs?: boolean
+  timezone?: string
+}
+
+export interface GenerateScheduleResponse {
+  schedule: ScheduleDetail
+  solver_status: string
+  elapsed_ms: number
+  generated_count: number
+  day_off_count: number
+  employee_count: number
+}
+
 export interface ScheduleFilters {
   year?: number
   month?: number
@@ -121,6 +146,21 @@ export function publishSchedule(token: string, id: string): Promise<Schedule> {
     method: 'POST',
     token,
   })
+}
+
+export function generateSchedule(
+  token: string,
+  scheduleId: string,
+  payload: GenerateSchedulePayload,
+): Promise<GenerateScheduleResponse> {
+  return apiFetch<GenerateScheduleResponse>(
+    `/api/v1/schedules/${scheduleId}/generate`,
+    {
+      method: 'POST',
+      token,
+      body: JSON.stringify(payload),
+    },
+  )
 }
 
 export function createAssignment(

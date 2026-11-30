@@ -5,6 +5,7 @@ import {
   createAssignment,
   createSchedule,
   deleteAssignment,
+  generateSchedule,
   getSchedule,
   listSchedules,
   publishSchedule,
@@ -148,6 +149,44 @@ describe('schedules api', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockNoContentResponse()))
 
     await expect(deleteAssignment('token', 's1', 'a1')).resolves.toBeUndefined()
+  })
+
+  it('gera escala automática com templates', async () => {
+    const generated = {
+      schedule: { ...schedule, assignments: [], validation: [] },
+      solver_status: 'OPTIMAL',
+      elapsed_ms: 1200.5,
+      generated_count: 31,
+      day_off_count: 186,
+      employee_count: 7,
+    }
+    const fetchMock = vi.fn().mockResolvedValue(mockJsonResponse(generated))
+    vi.stubGlobal('fetch', fetchMock)
+    const payload = {
+      shift_templates: [
+        {
+          name: 'Manhã',
+          start_time: '08:00',
+          end_time: '17:00',
+          break_minutes: 60,
+          min_headcount: 1,
+        },
+      ],
+      replace_existing: true,
+      include_day_offs: true,
+      timezone: 'America/Sao_Paulo',
+    }
+
+    const result = await generateSchedule('token', 's1', payload)
+
+    expect(result.generated_count).toBe(31)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/schedules/s1/generate',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    )
   })
 
   it('expõe violações do guardrail no ApiError 422', async () => {
