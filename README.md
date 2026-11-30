@@ -17,11 +17,20 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 
 ## Funcionalidades desta etapa
 
-- Cadastro de empresa com o primeiro usuário `ADMIN`.
+- Cadastro de empresa com o primeiro usuário `ADMIN` e seed automático dos regimes `5x2`,
+  `6x1` e `12x36`.
 - Login com JWT e consulta do usuário autenticado (`/auth/me`).
 - Isolamento multi-tenant: usuários e dados são sempre filtrados pela empresa do token.
-- RBAC: `ADMIN` gerencia usuários da própria empresa; `EMPLOYEE` tem acesso somente leitura.
-- Tela de login/cadastro e painel de usuários no frontend.
+- RBAC: `ADMIN` gerencia os cadastros da própria empresa; `EMPLOYEE` tem acesso somente leitura.
+- Cadastros de departamentos, cargos e colaboradores, com vínculo a regime de trabalho e
+  restrições individuais (turno preferido e dias indisponíveis).
+- Regimes de trabalho parametrizáveis (dias trabalhados/descanso, horas diárias e semanais,
+  interjornada, intrajornada e DSR).
+- LGPD: o CPF é validado, armazenado apenas com os 11 dígitos e devolvido pela API somente
+  mascarado (`***.***.***-XX`).
+- Painel de fontes legais oficiais (CF/88, CLT e MTE), acessível a qualquer usuário autenticado.
+- Frontend com abas de Colaboradores, Departamentos & Cargos, Regimes de Trabalho, Usuários e
+  Fontes Legais para `ADMIN`; visão somente leitura + Fontes Legais para `EMPLOYEE`.
 
 ## Estrutura
 
@@ -31,10 +40,11 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── deps.py           # autenticação e RBAC reutilizáveis
-│   │   │   └── routes/           # health, auth e users
-│   │   ├── core/                 # config, banco e segurança (JWT/senha)
-│   │   ├── models/               # Company e User
-│   │   ├── schemas/              # contratos Pydantic
+│   │   │   └── routes/           # health, auth, users, cadastros e fontes legais
+│   │   ├── core/                 # config, banco, segurança e validadores (CPF/CNPJ)
+│   │   ├── models/               # Company, User, Department, JobRole, WorkRegime e Employee
+│   │   ├── schemas/              # contratos Pydantic por domínio
+│   │   ├── legal_references.py   # catálogo curado de fontes oficiais
 │   │   └── main.py
 │   ├── alembic/                  # migrações
 │   ├── tests/
@@ -42,8 +52,8 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                  # cliente HTTP (auth e users)
-│   │   ├── components/           # telas de login, dashboard e usuários
+│   │   ├── api/                  # cliente HTTP (auth, users, cadastros e fontes legais)
+│   │   ├── components/           # login, dashboard, colaboradores, catálogos e regimes
 │   │   ├── stores/               # estado de autenticação
 │   │   ├── App.vue
 │   │   └── main.ts
@@ -97,6 +107,11 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
    - `POST /api/v1/auth/login` — autentica e retorna o JWT;
    - `GET /api/v1/auth/me` — usuário autenticado;
    - `GET/POST /api/v1/users` — gestão de usuários (somente `ADMIN`);
+   - `GET/POST/PATCH/DELETE /api/v1/departments` — departamentos (somente `ADMIN`);
+   - `GET/POST/PATCH/DELETE /api/v1/job-roles` — cargos (somente `ADMIN`);
+   - `GET/POST/PATCH /api/v1/work-regimes` — regimes de trabalho (somente `ADMIN`);
+   - `GET/POST/PATCH/DELETE /api/v1/employees` — colaboradores (somente `ADMIN`);
+   - `GET /api/v1/legal-references` — fontes legais oficiais (qualquer usuário autenticado);
    - `GET /docs` — documentação interativa.
 
    As configurações são lidas de `backend/.env` ou do `.env` da raiz do projeto.
@@ -120,9 +135,28 @@ com foco nas regras trabalhistas brasileiras (CLT e Constituição Federal).
   usuário e a empresa no banco antes de autorizar.
 - `ADMIN` pode listar e criar usuários **da própria empresa**. O `company_id` do payload é
   rejeitado: ele vem sempre do token.
-- `EMPLOYEE` recebe `403` nas rotas de gestão de usuários e pode acessar `/auth/me`.
+- `EMPLOYEE` recebe `403` nas rotas administrativas (usuários, departamentos, cargos, regimes e
+  colaboradores), mas pode acessar `/auth/me` e `/legal-references`.
 - Senhas são armazenadas com Argon2. Em produção, defina um `JWT_SECRET_KEY` forte (o valor do
   `.env.example` é apenas para desenvolvimento).
+
+## Cadastros, regimes e LGPD
+
+- **Departamentos e cargos:** nome único por empresa; ao remover, os colaboradores vinculados
+  ficam sem o respectivo vínculo (sem apagar o colaborador).
+- **Regimes de trabalho:** a criação da empresa já cadastra `5x2` (40h/semana, 8h/dia), `6x1`
+  (44h/semana, 8h/dia) e `12x36` (36h/semana, 12h/dia, interjornada de 36h), com links oficiais
+  do Planalto. É possível criar novos regimes e ativar/desativar os existentes.
+- **Colaboradores:** podem ser vinculados a um usuário de login da mesma empresa, mas a tabela
+  `employees` é separada de `users` para não misturar autenticação com dados trabalhistas.
+  `department_id`, `job_role_id`, `work_regime_id` e `user_id` são validados contra a empresa do
+  token; referências de outra empresa retornam `404`.
+- **CPF:** validado pelos dígitos verificadores, armazenado somente como 11 dígitos e único por
+  empresa. As respostas usam `cpf_masked`; erros `422` não devolvem o valor informado.
+- **Restrições:** `preferred_shift` (texto livre), `unavailable_weekdays` (0 = domingo a 6 =
+  sábado) e `notes`.
+- **Fontes legais:** catálogo curado em `app/legal_references.py` com CF/88 Art. 7º XIII e XV,
+  CLT Arts. 66, 67, 71 e 59-A, referência ao MTE e nota sobre escala 5x2 e CCT/ACT.
 
 ## Testes e qualidade
 
@@ -175,4 +209,8 @@ O workflow `.github/workflows/ci.yml` roda em pull requests e pushes para `main`
 - **JWT + Argon2:** `PyJWT` para tokens e `pwdlib[argon2]` para hash de senha, evitando o
   `passlib` (problemas de manutenção no Python 3.12+).
 - **Tailwind CSS 4 via plugin do Vite:** configuração enxuta, sem arquivo de config extra.
+- **CPF mascarado na API:** o valor completo só existe no banco; respostas e erros nunca o
+  expõem, reduzindo o risco de vazamento em logs e ferramentas de observabilidade.
+- **Seed de regimes na criação da empresa:** garante que toda empresa já possa montar escalas
+  sem depender de configuração manual.
 - **Monorepo `backend/` + `frontend/`:** separação clara mantendo um único repositório.

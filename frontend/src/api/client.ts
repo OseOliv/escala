@@ -44,6 +44,10 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
       throw new ApiError(response.status, message)
     }
 
+    if (response.status === 204) {
+      return undefined as T
+    }
+
     return (await response.json()) as T
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
