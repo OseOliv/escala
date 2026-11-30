@@ -1,4 +1,5 @@
 import re
+from urllib.parse import urlsplit
 
 CNPJ_LENGTH = 14
 CNPJ_FIRST_WEIGHTS = (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
@@ -53,6 +54,42 @@ def mask_cpf(cpf: str | None) -> str | None:
         return None
 
     return f"***.***.***-{digits[-2:]}"
+
+
+def normalize_http_url(value: str | None) -> str | None:
+    """Valida uma URL externa, aceitando apenas http/https."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("URL must be a string")
+
+    candidate = value.strip()
+    if not candidate:
+        return None
+    if len(candidate) > 500:
+        raise ValueError("URL must have at most 500 characters")
+    if "\\" in candidate or any(char.isspace() or ord(char) < 32 for char in candidate):
+        raise ValueError("URL must not contain whitespace, control characters or backslashes")
+
+    try:
+        parsed = urlsplit(candidate)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid URL") from exc
+
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc or not hostname:
+        raise ValueError("URL must be an absolute http or https URL")
+
+    return candidate
+
+
+def safe_http_url(value: str | None) -> str | None:
+    """Retorna a URL apenas se for http/https válida; caso contrário, None."""
+    try:
+        return normalize_http_url(value)
+    except ValueError:
+        return None
 
 
 def _has_valid_check_digits(cnpj: str) -> bool:

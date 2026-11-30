@@ -28,18 +28,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SENSITIVE_FIELDS = {"password", "cpf"}
+SANITIZED_ERROR_FIELDS = {"password", "cpf", "legal_source_url"}
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
     _request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    """Remove o valor de campos sensíveis dos erros de validação (senha e CPF)."""
+    """Remove o valor ecoado de campos sensíveis ou não confiáveis nos erros 422."""
     errors = []
     for error in exc.errors():
         sanitized = dict(error)
-        if any(part in SENSITIVE_FIELDS for part in error.get("loc", ())):
+        if any(part in SANITIZED_ERROR_FIELDS for part in error.get("loc", ())):
             sanitized.pop("input", None)
             sanitized.pop("ctx", None)
         errors.append(sanitized)

@@ -1,8 +1,9 @@
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.validators import normalize_http_url, safe_http_url
 from app.schemas.common import NameStr, ShortNameStr
 
 
@@ -62,6 +63,11 @@ class WorkRegimeBase(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     is_active: bool = True
 
+    @field_validator("legal_source_url", mode="before")
+    @classmethod
+    def _validate_legal_source_url(cls, value: str | None) -> str | None:
+        return normalize_http_url(value)
+
 
 class WorkRegimeCreate(WorkRegimeBase):
     pass
@@ -87,6 +93,11 @@ class WorkRegimeUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     is_active: bool | None = None
 
+    @field_validator("legal_source_url", mode="before")
+    @classmethod
+    def _validate_legal_source_url(cls, value: str | None) -> str | None:
+        return normalize_http_url(value)
+
 
 class WorkRegimeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -105,3 +116,8 @@ class WorkRegimeRead(BaseModel):
     legal_source_url: str | None
     notes: str | None
     is_active: bool
+
+    @field_validator("legal_source_url", mode="before")
+    @classmethod
+    def _sanitize_legal_source_url(cls, value: str | None) -> str | None:
+        return safe_http_url(value)

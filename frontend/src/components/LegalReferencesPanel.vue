@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 
 import { listLegalReferences, type LegalReference } from '../api/legalReferences'
+import { safeHttpUrl } from '../api/url'
 import { useAuth } from '../stores/auth'
 
 const { state } = useAuth()
@@ -62,7 +63,8 @@ onMounted(loadReferences)
         <h3 class="mt-2 text-lg font-semibold">{{ reference.title }}</h3>
         <p class="mt-2 flex-1 text-sm text-slate-300">{{ reference.summary }}</p>
         <a
-          :href="reference.url"
+          v-if="safeHttpUrl(reference.url)"
+          :href="safeHttpUrl(reference.url) ?? undefined"
           target="_blank"
           rel="noopener noreferrer"
           class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-sky-300 transition hover:text-sky-200"

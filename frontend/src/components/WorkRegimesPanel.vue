@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 
 import { ApiError } from '../api/client'
+import { safeHttpUrl } from '../api/url'
 import {
   createWorkRegime,
   listWorkRegimes,
@@ -64,6 +65,16 @@ async function loadRegimes(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+function cycleLabel(regime: WorkRegime): string {
+  if (regime.work_days === 1 && regime.off_days === 1) {
+    return `Ciclo de ${regime.max_daily_hours}h de trabalho · ${regime.min_intershift_hours}h de descanso (1 dia de plantão · 1 dia de folga)`
+  }
+
+  const workDays = `${regime.work_days} dia${regime.work_days === 1 ? '' : 's'} de trabalho`
+  const offDays = `${regime.off_days} dia${regime.off_days === 1 ? '' : 's'} de descanso`
+  return `${workDays} · ${offDays}`
 }
 
 function startEdit(regime: WorkRegime): void {
@@ -186,10 +197,7 @@ onMounted(loadRegimes)
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 class="text-lg font-semibold">{{ regime.name }}</h3>
-              <p class="text-sm text-slate-400">
-                {{ regime.work_days }} dia{{ regime.work_days === 1 ? '' : 's' }} de trabalho ·
-                {{ regime.off_days }} dia{{ regime.off_days === 1 ? '' : 's' }} de descanso
-              </p>
+              <p class="text-sm text-slate-400">{{ cycleLabel(regime) }}</p>
             </div>
             <span
               class="rounded-full px-3 py-1 text-xs font-semibold"
@@ -249,8 +257,8 @@ onMounted(loadRegimes)
               {{ regime.is_active ? 'Desativar' : 'Reativar' }}
             </button>
             <a
-              v-if="regime.legal_source_url"
-              :href="regime.legal_source_url"
+              v-if="safeHttpUrl(regime.legal_source_url)"
+              :href="safeHttpUrl(regime.legal_source_url) ?? undefined"
               target="_blank"
               rel="noopener noreferrer"
               class="rounded-lg px-3 py-1.5 text-sm text-sky-300 transition hover:text-sky-200"
@@ -406,6 +414,7 @@ onMounted(loadRegimes)
               placeholder="https://www.planalto.gov.br/..."
               class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 outline-none focus:border-sky-500"
             />
+            <p class="mt-1 text-xs text-slate-500">Apenas links http(s) absolutos são aceitos.</p>
           </div>
 
           <div>

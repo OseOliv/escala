@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -5,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Employee
+from app.models import Employee, WorkRegime
 
 VALID_CPF = "529.982.247-25"
 VALID_CPF_DIGITS = "52998224725"
@@ -240,6 +241,96 @@ def test_work_regime_crud_and_deactivation(client: TestClient, company_a: dict) 
         },
     )
     assert invalid.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "unsafe_url",
+    [
+        "javascript:alert(document.cookie)",
+        "JavaScript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "vbscript:msgbox(1)",
+        "ftp://example.com/arquivo",
+        "//evil.example.com",
+        "https://exa mple.com",
+        "https://example.com\\@evil.com",
+    ],
+)
+def test_work_regime_rejects_unsafe_legal_source_url(
+    client: TestClient, company_a: dict, unsafe_url: str
+) -> None:
+    headers = auth_headers(company_a)
+    payload = {
+        "name": "Regime suspeito",
+        "work_days": 5,
+        "off_days": 2,
+        "max_daily_hours": "8.00",
+        "max_weekly_hours": "40.00",
+        "legal_source_url": unsafe_url,
+    }
+
+    created = client.post("/api/v1/work-regimes", headers=headers, json=payload)
+    assert created.status_code == 422, created.text
+    assert unsafe_url not in created.text
+
+    regime = client.get("/api/v1/work-regimes", headers=headers).json()[0]
+    updated = client.patch(
+        f"/api/v1/work-regimes/{regime['id']}",
+        headers=headers,
+        json={"legal_source_url": unsafe_url},
+    )
+    assert updated.status_code == 422, updated.text
+    assert unsafe_url not in updated.text
+
+
+def test_work_regime_accepts_http_and_https_legal_source_url(
+    client: TestClient, company_a: dict
+) -> None:
+    headers = auth_headers(company_a)
+    payload = {
+        "name": "Regime com fonte",
+        "work_days": 5,
+        "off_days": 2,
+        "max_daily_hours": "8.00",
+        "max_weekly_hours": "40.00",
+        "legal_source_url": "https://www.planalto.gov.br/ccivil_03/decreto-lei/del5452.htm",
+    }
+
+    created = client.post("/api/v1/work-regimes", headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    regime = created.json()
+    assert regime["legal_source_url"] == payload["legal_source_url"]
+
+    updated = client.patch(
+        f"/api/v1/work-regimes/{regime['id']}",
+        headers=headers,
+        json={"legal_source_url": "http://example.com/lei"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["legal_source_url"] == "http://example.com/lei"
+
+
+def test_work_regime_read_sanitizes_unsafe_legacy_url(
+    client: TestClient, db_session: Session, company_a: dict
+) -> None:
+    db_session.add(
+        WorkRegime(
+            company_id=UUID(company_a["company"]["id"]),
+            name="Regime legado",
+            work_days=5,
+            off_days=2,
+            max_daily_hours=Decimal("8.00"),
+            max_weekly_hours=Decimal("40.00"),
+            legal_source_url="javascript:alert(document.cookie)",
+        )
+    )
+    db_session.commit()
+
+    response = client.get("/api/v1/work-regimes", headers=auth_headers(company_a))
+
+    assert response.status_code == 200
+    legacy = next(item for item in response.json() if item["name"] == "Regime legado")
+    assert legacy["legal_source_url"] is None
 
 
 # ---------------------------------------------------------------------------
