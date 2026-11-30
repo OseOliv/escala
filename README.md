@@ -179,7 +179,8 @@ Regras implementadas:
 - `MIN_INTRAJORNADA_BREAK`: intervalo mínimo conforme a duração total do turno (>6h e >4h até 6h).
 - `MAX_DAILY_HOURS` e `MAX_WEEKLY_HOURS`: horas efetivas rateadas proporcionalmente entre os
   dias locais e semanas ISO que o turno atravessa; o intervalo é distribuído na proporção da
-  duração de cada trecho.
+  duração de cada trecho. O total efetivo de cada turno também é comparado ao limite diário,
+  cobrindo turnos noturnos longos que ficariam abaixo do limite em cada dia isolado.
 - `MIN_INTERSHIFT_REST`: descanso entre turnos consecutivos, inclusive na virada de meia-noite.
 - `MAX_CONSECUTIVE_WORK_DAYS`: sequência de datas trabalhadas acima de `work_days`.
 - `MIN_DSR`: janela de 7 dias consecutivos sem pausa de `min_dsr_hours` entre turnos.

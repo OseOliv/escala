@@ -217,6 +217,35 @@ def test_validate_preview_applies_employee_weekday_restriction(client: TestClien
     assert violation["details"]["weekday"] == 6
 
 
+def test_validate_preview_rejects_single_long_night_shift(client: TestClient) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    regime = get_regime(client, company)
+
+    response = client.post(
+        "/api/v1/schedules/validate-preview",
+        headers=auth_headers(company),
+        json={
+            "work_regime_id": regime["id"],
+            "shifts": [
+                shift_payload(
+                    datetime(2026, 1, 5, 20, tzinfo=UTC),
+                    datetime(2026, 1, 6, 6, tzinfo=UTC),
+                    shift_id="night-long",
+                )
+            ],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["is_valid"] is False
+    assert [violation["code"] for violation in body["violations"]] == ["MAX_DAILY_HOURS"]
+    violation = body["violations"][0]
+    assert violation["details"]["scope"] == "shift"
+    assert violation["details"]["worked_minutes"] == 540
+    assert violation["shift_ids"] == ["night-long"]
+
+
 def test_validate_preview_splits_night_shift_hours_across_days(client: TestClient) -> None:
     company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
     regime = get_regime(client, company)
@@ -246,6 +275,7 @@ def test_validate_preview_splits_night_shift_hours_across_days(client: TestClien
     assert body["is_valid"] is False
     assert [violation["code"] for violation in body["violations"]] == ["MAX_DAILY_HOURS"]
     violation = body["violations"][0]
+    assert violation["details"]["scope"] == "day"
     assert violation["details"]["date"] == "2026-01-06"
     assert violation["details"]["worked_minutes"] == 630
     assert set(violation["shift_ids"]) == {"night-1", "night-2"}

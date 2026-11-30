@@ -188,6 +188,7 @@ def test_daily_hours_are_split_across_midnight() -> None:
     assert result.is_valid is False
     assert codes(result) == {RuleCode.MAX_DAILY_HOURS}
     violation = result.violations[0]
+    assert violation.details["scope"] == "day"
     assert violation.details["date"] == "2026-01-06"
     assert violation.details["worked_minutes"] == 630
     assert set(violation.shift_ids) == {"night-1", "night-2"}
@@ -240,7 +241,44 @@ def test_daily_hours_limit() -> None:
 
     assert result.is_valid is False
     assert codes(result) == {RuleCode.MAX_DAILY_HOURS}
+    assert result.violations[0].details["scope"] == "shift"
     assert result.violations[0].details["worked_minutes"] == 600
+
+
+def test_single_long_night_shift_exceeds_daily_limit() -> None:
+    shift = make_shift(at(2026, 1, 5, 20), hours=10, break_minutes=60, shift_id="night-long")
+
+    result = validate_schedule([shift], make_regime())
+
+    assert result.is_valid is False
+    assert codes(result) == {RuleCode.MAX_DAILY_HOURS}
+    violation = result.violations[0]
+    assert violation.details["scope"] == "shift"
+    assert violation.details["worked_minutes"] == 540
+    assert violation.shift_ids == ("night-long",)
+
+
+def test_single_long_12x36_night_shift_exceeds_daily_limit() -> None:
+    shift = make_shift(at(2026, 1, 5, 20), hours=14, break_minutes=60, shift_id="plantao-longo")
+
+    result = validate_schedule(
+        [shift],
+        make_regime(
+            name="12x36",
+            work_days=1,
+            off_days=1,
+            max_daily_hours=Decimal("12.00"),
+            max_weekly_hours=Decimal("48.00"),
+            min_intershift_hours=36,
+        ),
+    )
+
+    assert result.is_valid is False
+    assert codes(result) == {RuleCode.MAX_DAILY_HOURS}
+    violation = result.violations[0]
+    assert violation.details["scope"] == "shift"
+    assert violation.details["worked_minutes"] == 780
+    assert violation.shift_ids == ("plantao-longo",)
 
 
 def test_weekly_hours_limit() -> None:

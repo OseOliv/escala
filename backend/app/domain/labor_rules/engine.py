@@ -143,14 +143,49 @@ def _check_intrajornada(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> 
 
 
 def _check_daily_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> list[RuleViolation]:
+    violations: list[RuleViolation] = []
+
+    # Um único turno já pode exceder o limite diário, mesmo que a divisão
+    # proporcional entre dois dias deixe cada trecho abaixo do limite.
+    shifts_over_limit: set[int] = set()
+    for shift in shifts:
+        worked_minutes = shift.worked_minutes
+        worked_hours = Decimal(worked_minutes) / Decimal(60)
+        if worked_hours <= regime.max_daily_hours:
+            continue
+
+        shifts_over_limit.add(id(shift))
+        violations.append(
+            RuleViolation(
+                code=RuleCode.MAX_DAILY_HOURS,
+                severity=Severity.ERROR,
+                legal_reference=_LEGAL_DAILY_HOURS,
+                message=(
+                    f"Turno de {_hours_text(worked_minutes)} efetivas excede o limite diário "
+                    f"de {regime.max_daily_hours}h."
+                ),
+                shift_ids=_shift_ids(shift),
+                details={
+                    "scope": "shift",
+                    "start_at": shift.start_at.isoformat(),
+                    "end_at": shift.end_at.isoformat(),
+                    "worked_minutes": worked_minutes,
+                    "worked_hours": _hours_text(worked_minutes),
+                    "max_daily_hours": str(regime.max_daily_hours),
+                },
+            )
+        )
+
     by_date: dict[date, list[tuple[ShiftInput, int]]] = defaultdict(list)
     for shift in shifts:
         for work_date, _gross_minutes, effective_minutes in _split_shift_minutes(shift):
             by_date[work_date].append((shift, effective_minutes))
 
-    violations: list[RuleViolation] = []
     for work_date in sorted(by_date):
         entries = by_date[work_date]
+        if any(id(shift) in shifts_over_limit for shift, _ in entries):
+            continue
+
         worked_minutes = sum(effective_minutes for _, effective_minutes in entries)
         worked_hours = Decimal(worked_minutes) / Decimal(60)
         if worked_hours <= regime.max_daily_hours:
@@ -169,6 +204,7 @@ def _check_daily_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> l
                     shift for shift, effective_minutes in entries if effective_minutes > 0
                 ),
                 details={
+                    "scope": "day",
                     "date": work_date.isoformat(),
                     "worked_minutes": worked_minutes,
                     "worked_hours": _hours_text(worked_minutes),
