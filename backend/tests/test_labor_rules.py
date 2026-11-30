@@ -140,7 +140,14 @@ def test_intershift_violation_across_midnight() -> None:
         make_shift(at(2026, 1, 6, 16), hours=8, break_minutes=60, shift_id="night-2"),
     ]
 
-    result = validate_schedule(shifts, make_regime())
+    result = validate_schedule(
+        shifts,
+        make_regime(
+            max_daily_hours=Decimal("24.00"),
+            max_weekly_hours=Decimal("100.00"),
+            work_days=31,
+        ),
+    )
 
     assert result.is_valid is False
     assert codes(result) == {RuleCode.MIN_INTERSHIFT_REST}
@@ -157,10 +164,33 @@ def test_intershift_eleven_hours_is_valid_across_midnight() -> None:
         make_shift(at(2026, 1, 6, 17), hours=8, break_minutes=60, shift_id="night-2"),
     ]
 
-    result = validate_schedule(shifts, make_regime())
+    result = validate_schedule(
+        shifts,
+        make_regime(
+            max_daily_hours=Decimal("24.00"),
+            max_weekly_hours=Decimal("100.00"),
+            work_days=31,
+        ),
+    )
 
     assert result.is_valid is True
     assert result.violations == []
+
+
+def test_daily_hours_are_split_across_midnight() -> None:
+    shifts = [
+        make_shift(at(2026, 1, 5, 22), hours=8, break_minutes=60, shift_id="night-1"),
+        make_shift(at(2026, 1, 6, 18), hours=8, break_minutes=60, shift_id="night-2"),
+    ]
+
+    result = validate_schedule(shifts, make_regime())
+
+    assert result.is_valid is False
+    assert codes(result) == {RuleCode.MAX_DAILY_HOURS}
+    violation = result.violations[0]
+    assert violation.details["date"] == "2026-01-06"
+    assert violation.details["worked_minutes"] == 630
+    assert set(violation.shift_ids) == {"night-1", "night-2"}
 
 
 @pytest.mark.parametrize(
@@ -224,6 +254,38 @@ def test_weekly_hours_limit() -> None:
     assert result.is_valid is False
     assert codes(result) == {RuleCode.MAX_WEEKLY_HOURS}
     assert result.violations[0].details["worked_minutes"] == 720
+
+
+def test_weekly_hours_are_split_across_iso_week() -> None:
+    shifts = [
+        make_shift(at(2026, 1, 4, 22), hours=8, break_minutes=60, shift_id="sun"),
+        *[
+            make_shift(
+                at(2026, 1, 5 + index, 18),
+                hours=8,
+                break_minutes=60,
+                shift_id=f"d{index}",
+            )
+            for index in range(5)
+        ],
+    ]
+
+    result = validate_schedule(
+        shifts,
+        make_regime(
+            max_daily_hours=Decimal("24.00"),
+            max_weekly_hours=Decimal("35.00"),
+            work_days=31,
+        ),
+    )
+
+    assert result.is_valid is False
+    assert codes(result) == {RuleCode.MAX_WEEKLY_HOURS}
+    violation = result.violations[0]
+    assert violation.details["iso_year"] == 2026
+    assert violation.details["iso_week"] == 2
+    assert violation.details["worked_minutes"] == 2415
+    assert violation.details["worked_hours"] == "40.25h"
 
 
 def test_consecutive_work_days_5x2() -> None:
@@ -327,6 +389,25 @@ def test_unavailable_weekday_is_a_warning_and_does_not_invalidate() -> None:
     assert violation.severity is Severity.WARNING
     assert violation.legal_reference == "Restrição individual"
     assert violation.details["weekday"] == 0
+
+
+def test_unavailable_weekday_checks_days_touched_by_shift() -> None:
+    shift = make_shift(at(2026, 1, 4, 22), hours=8, break_minutes=60, shift_id="sun-night")
+
+    result = validate_schedule(
+        [shift],
+        make_regime(),
+        EmployeeRestrictionsInput(unavailable_weekdays=(0,)),
+    )
+
+    assert result.is_valid is True
+    assert len(result.violations) == 1
+    violation = result.violations[0]
+    assert violation.code is RuleCode.UNAVAILABLE_WEEKDAY
+    assert violation.details["weekday"] == 0
+    assert violation.details["date"] == "2026-01-05"
+    assert violation.details["dates"] == ["2026-01-05"]
+    assert violation.details["weekdays"] == [0]
 
 
 def test_day_off_shift_is_ignored_by_work_rules() -> None:

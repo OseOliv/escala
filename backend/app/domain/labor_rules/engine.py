@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from itertools import pairwise
 
@@ -143,14 +143,15 @@ def _check_intrajornada(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> 
 
 
 def _check_daily_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> list[RuleViolation]:
-    by_date: dict[date, list[ShiftInput]] = defaultdict(list)
+    by_date: dict[date, list[tuple[ShiftInput, int]]] = defaultdict(list)
     for shift in shifts:
-        by_date[shift.start_at.date()].append(shift)
+        for work_date, _gross_minutes, effective_minutes in _split_shift_minutes(shift):
+            by_date[work_date].append((shift, effective_minutes))
 
     violations: list[RuleViolation] = []
     for work_date in sorted(by_date):
-        day_shifts = by_date[work_date]
-        worked_minutes = sum(shift.worked_minutes for shift in day_shifts)
+        entries = by_date[work_date]
+        worked_minutes = sum(effective_minutes for _, effective_minutes in entries)
         worked_hours = Decimal(worked_minutes) / Decimal(60)
         if worked_hours <= regime.max_daily_hours:
             continue
@@ -164,7 +165,9 @@ def _check_daily_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> l
                     f"Em {work_date.isoformat()}, {_hours_text(worked_minutes)} trabalhadas "
                     f"excedem o limite diário de {regime.max_daily_hours}h."
                 ),
-                shift_ids=_shift_ids(*day_shifts),
+                shift_ids=_unique_shift_ids(
+                    shift for shift, effective_minutes in entries if effective_minutes > 0
+                ),
                 details={
                     "date": work_date.isoformat(),
                     "worked_minutes": worked_minutes,
@@ -177,15 +180,16 @@ def _check_daily_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> l
 
 
 def _check_weekly_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> list[RuleViolation]:
-    by_week: dict[tuple[int, int], list[ShiftInput]] = defaultdict(list)
+    by_week: dict[tuple[int, int], list[tuple[ShiftInput, int]]] = defaultdict(list)
     for shift in shifts:
-        iso_date = shift.start_at.isocalendar()
-        by_week[(iso_date.year, iso_date.week)].append(shift)
+        for work_date, _gross_minutes, effective_minutes in _split_shift_minutes(shift):
+            iso_date = work_date.isocalendar()
+            by_week[(iso_date.year, iso_date.week)].append((shift, effective_minutes))
 
     violations: list[RuleViolation] = []
     for iso_year, iso_week in sorted(by_week):
-        week_shifts = by_week[(iso_year, iso_week)]
-        worked_minutes = sum(shift.worked_minutes for shift in week_shifts)
+        entries = by_week[(iso_year, iso_week)]
+        worked_minutes = sum(effective_minutes for _, effective_minutes in entries)
         worked_hours = Decimal(worked_minutes) / Decimal(60)
         if worked_hours <= regime.max_weekly_hours:
             continue
@@ -200,7 +204,9 @@ def _check_weekly_hours(shifts: tuple[ShiftInput, ...], regime: RegimeRules) -> 
                     f"{_hours_text(worked_minutes)} trabalhadas excedem o limite semanal de "
                     f"{regime.max_weekly_hours}h."
                 ),
-                shift_ids=_shift_ids(*week_shifts),
+                shift_ids=_unique_shift_ids(
+                    shift for shift, effective_minutes in entries if effective_minutes > 0
+                ),
                 details={
                     "iso_year": iso_year,
                     "iso_week": iso_week,
@@ -320,24 +326,32 @@ def _check_unavailable_weekdays(
 ) -> list[RuleViolation]:
     violations: list[RuleViolation] = []
     for shift in shifts:
-        weekday = shift.start_at.weekday()
-        if weekday not in restrictions.unavailable_weekdays:
+        conflicting_dates = [
+            (work_date, work_date.weekday())
+            for work_date, _gross_minutes, _effective_minutes in _split_shift_minutes(shift)
+            if work_date.weekday() in restrictions.unavailable_weekdays
+        ]
+        if not conflicting_dates:
             continue
 
+        first_date, first_weekday = conflicting_dates[0]
         violations.append(
             RuleViolation(
                 code=RuleCode.UNAVAILABLE_WEEKDAY,
                 severity=Severity.WARNING,
                 legal_reference=_LEGAL_RESTRICTION,
                 message=(
-                    f"Turno em {_WEEKDAY_NAMES[weekday]} ({shift.start_at.date().isoformat()}) "
+                    f"Turno em {_WEEKDAY_NAMES[first_weekday]} ({first_date.isoformat()}) "
                     "conflita com a indisponibilidade informada pelo colaborador."
                 ),
                 shift_ids=_shift_ids(shift),
                 details={
-                    "weekday": weekday,
-                    "weekday_name": _WEEKDAY_NAMES[weekday],
-                    "date": shift.start_at.date().isoformat(),
+                    "weekday": first_weekday,
+                    "weekday_name": _WEEKDAY_NAMES[first_weekday],
+                    "date": first_date.isoformat(),
+                    "weekdays": sorted({weekday for _, weekday in conflicting_dates}),
+                    "dates": sorted({work_date.isoformat() for work_date, _ in conflicting_dates}),
+                    "unavailable_weekdays": list(restrictions.unavailable_weekdays),
                 },
             )
         )
@@ -358,6 +372,52 @@ def _consecutive_runs(shifts: tuple[ShiftInput, ...]) -> list[list[date]]:
     return runs
 
 
+def _split_shift_minutes(shift: ShiftInput) -> list[tuple[date, int, int]]:
+    """Divide um turno em dias locais, rateando o intervalo proporcionalmente.
+
+    Devolve ``(data, minutos_brutos, minutos_efetivos)``. O intervalo é
+    distribuído na proporção da duração de cada segmento, e o último segmento
+    absorve arredondamentos para preservar o total efetivo do turno.
+    """
+    gross_minutes = shift.gross_minutes
+    worked_minutes = shift.worked_minutes
+    if gross_minutes <= 0:
+        return []
+
+    start = shift.start_at
+    end = shift.end_at.astimezone(start.tzinfo)
+    segments: list[tuple[date, int, int]] = []
+    cursor = start
+    cumulative_gross = 0
+    cumulative_effective = 0
+
+    while cursor < end:
+        next_midnight = datetime.combine(
+            cursor.date() + timedelta(days=1),
+            time.min,
+            tzinfo=start.tzinfo,
+        )
+        segment_end = min(end, next_midnight)
+        segment_gross = int((segment_end - cursor).total_seconds() // 60)
+        if segment_gross > 0:
+            cumulative_gross += segment_gross
+            new_cumulative_effective = (cumulative_gross * worked_minutes) // gross_minutes
+            segment_effective = new_cumulative_effective - cumulative_effective
+            cumulative_effective = new_cumulative_effective
+            segments.append((cursor.date(), segment_gross, segment_effective))
+        cursor = segment_end
+
+    if segments and cumulative_effective != worked_minutes:
+        segment_date, segment_gross, segment_effective = segments[-1]
+        segments[-1] = (
+            segment_date,
+            segment_gross,
+            segment_effective + (worked_minutes - cumulative_effective),
+        )
+
+    return segments
+
+
 def _has_rest_gap(shifts: list[ShiftInput], required_rest: timedelta) -> bool:
     for previous, current in pairwise(shifts):
         if current.start_at >= previous.end_at:
@@ -369,6 +429,10 @@ def _has_rest_gap(shifts: list[ShiftInput], required_rest: timedelta) -> bool:
 
 def _shift_ids(*shifts: ShiftInput) -> tuple[str, ...]:
     return tuple(shift.id for shift in shifts if shift.id is not None)
+
+
+def _unique_shift_ids(shifts: Iterable[ShiftInput]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(shift.id for shift in shifts if shift.id is not None))
 
 
 def _hours_text(minutes: int) -> str:

@@ -217,6 +217,123 @@ def test_validate_preview_applies_employee_weekday_restriction(client: TestClien
     assert violation["details"]["weekday"] == 6
 
 
+def test_validate_preview_splits_night_shift_hours_across_days(client: TestClient) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    regime = get_regime(client, company)
+
+    response = client.post(
+        "/api/v1/schedules/validate-preview",
+        headers=auth_headers(company),
+        json={
+            "work_regime_id": regime["id"],
+            "shifts": [
+                shift_payload(
+                    datetime(2026, 1, 5, 22, tzinfo=UTC),
+                    datetime(2026, 1, 6, 6, tzinfo=UTC),
+                    shift_id="night-1",
+                ),
+                shift_payload(
+                    datetime(2026, 1, 6, 18, tzinfo=UTC),
+                    datetime(2026, 1, 7, 2, tzinfo=UTC),
+                    shift_id="night-2",
+                ),
+            ],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["is_valid"] is False
+    assert [violation["code"] for violation in body["violations"]] == ["MAX_DAILY_HOURS"]
+    violation = body["violations"][0]
+    assert violation["details"]["date"] == "2026-01-06"
+    assert violation["details"]["worked_minutes"] == 630
+    assert set(violation["shift_ids"]) == {"night-1", "night-2"}
+
+
+def test_validate_preview_splits_night_shift_hours_across_iso_weeks(
+    client: TestClient,
+) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    regime = get_regime(client, company)
+    updated = client.patch(
+        f"/api/v1/work-regimes/{regime['id']}",
+        headers=auth_headers(company),
+        json={
+            "work_days": 31,
+            "max_daily_hours": "24.00",
+            "max_weekly_hours": "35.00",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+
+    shifts = [
+        shift_payload(
+            datetime(2026, 1, 4, 22, tzinfo=UTC),
+            datetime(2026, 1, 5, 6, tzinfo=UTC),
+            shift_id="sun",
+        )
+    ]
+    shifts.extend(
+        shift_payload(
+            datetime(2026, 1, 5 + index, 18, tzinfo=UTC),
+            datetime(2026, 1, 6 + index, 2, tzinfo=UTC),
+            shift_id=f"d{index}",
+        )
+        for index in range(5)
+    )
+
+    response = client.post(
+        "/api/v1/schedules/validate-preview",
+        headers=auth_headers(company),
+        json={"work_regime_id": regime["id"], "shifts": shifts},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["is_valid"] is False
+    assert [violation["code"] for violation in body["violations"]] == ["MAX_WEEKLY_HOURS"]
+    violation = body["violations"][0]
+    assert violation["details"]["iso_week"] == 2
+    assert violation["details"]["worked_minutes"] == 2415
+
+
+def test_validate_preview_checks_weekday_at_shift_end(client: TestClient) -> None:
+    company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
+    regime = get_regime(client, company)
+    # Tarefa 3 usa 1=segunda; o turno começa no domingo e termina na segunda.
+    employee = create_employee(
+        client,
+        company,
+        restrictions={"unavailable_weekdays": [1]},
+    )
+
+    response = client.post(
+        "/api/v1/schedules/validate-preview",
+        headers=auth_headers(company),
+        json={
+            "work_regime_id": regime["id"],
+            "employee_id": employee["id"],
+            "shifts": [
+                shift_payload(
+                    datetime(2026, 1, 4, 22, tzinfo=UTC),
+                    datetime(2026, 1, 5, 6, tzinfo=UTC),
+                    shift_id="sun-night",
+                )
+            ],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["is_valid"] is True
+    assert [violation["code"] for violation in body["violations"]] == ["UNAVAILABLE_WEEKDAY"]
+    violation = body["violations"][0]
+    assert violation["severity"] == "WARNING"
+    assert violation["details"]["weekday"] == 0
+    assert violation["details"]["date"] == "2026-01-05"
+
+
 def test_validate_preview_rejects_naive_datetime(client: TestClient) -> None:
     company = register_company(client, "Empresa A", "11.222.333/0001-81", "admin@a.com")
     regime = get_regime(client, company)

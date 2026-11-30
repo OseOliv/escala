@@ -177,11 +177,14 @@ Regras implementadas:
 
 - `OVERLAPPING_SHIFTS`: turnos de trabalho não podem se sobrepor.
 - `MIN_INTRAJORNADA_BREAK`: intervalo mínimo conforme a duração total do turno (>6h e >4h até 6h).
-- `MAX_DAILY_HOURS` e `MAX_WEEKLY_HOURS`: horas efetivas por data local de início e semana ISO.
+- `MAX_DAILY_HOURS` e `MAX_WEEKLY_HOURS`: horas efetivas rateadas proporcionalmente entre os
+  dias locais e semanas ISO que o turno atravessa; o intervalo é distribuído na proporção da
+  duração de cada trecho.
 - `MIN_INTERSHIFT_REST`: descanso entre turnos consecutivos, inclusive na virada de meia-noite.
 - `MAX_CONSECUTIVE_WORK_DAYS`: sequência de datas trabalhadas acima de `work_days`.
 - `MIN_DSR`: janela de 7 dias consecutivos sem pausa de `min_dsr_hours` entre turnos.
-- `UNAVAILABLE_WEEKDAY`: restrição individual gera `WARNING`, sem invalidar a escala.
+- `UNAVAILABLE_WEEKDAY`: verifica todos os dias tocados pelo turno (inclusive o dia de término,
+  quando a jornada atravessa a meia-noite); gera `WARNING`, sem invalidar a escala.
 
 Turnos com `is_day_off=true` são ignorados nas regras de trabalho. Datetimes precisam ter
 timezone; `end_at` deve ser posterior a `start_at` e `break_minutes` deve ser menor que a duração
