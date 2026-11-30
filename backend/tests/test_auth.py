@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import jwt
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -54,6 +55,52 @@ def test_register_company_returns_token_and_company(client: TestClient) -> None:
     assert body["company"]["default_work_regime"] == "5x2"
 
 
+def test_register_company_short_password_does_not_echo_value(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/register-company",
+        json={**REGISTER_PAYLOAD, "password": "abc"},
+    )
+
+    assert response.status_code == 422
+    assert "abc" not in response.text
+    detail = response.json()["detail"][0]
+    assert detail["loc"] == ["body", "password"]
+    assert "input" not in detail
+
+
+def test_register_company_rejects_blank_names(client: TestClient) -> None:
+    for field in ("company_name", "admin_name"):
+        response = client.post(
+            "/api/v1/auth/register-company",
+            json={**REGISTER_PAYLOAD, field: "   "},
+        )
+        assert response.status_code == 422, field
+
+
+@pytest.mark.parametrize(
+    "cnpj",
+    [
+        "abc",
+        "123",
+        "11.222.333/0001-82",
+        "11.111.111/1111-11",
+    ],
+)
+def test_register_company_rejects_invalid_cnpj(client: TestClient, cnpj: str) -> None:
+    response = client.post(
+        "/api/v1/auth/register-company",
+        json={**REGISTER_PAYLOAD, "cnpj": cnpj},
+    )
+
+    assert response.status_code == 422
+
+
+def test_register_company_accepts_empty_cnpj(client: TestClient) -> None:
+    body = register_company(client, cnpj="")
+
+    assert body["company"]["cnpj"] is None
+
+
 def test_register_company_normalizes_email_to_lowercase(client: TestClient) -> None:
     body = register_company(client, admin_email="Admin@Empresa-A.com")
 
@@ -71,7 +118,7 @@ def test_register_company_duplicate_email_returns_409(client: TestClient) -> Non
 
     response = client.post(
         "/api/v1/auth/register-company",
-        json={**REGISTER_PAYLOAD, "cnpj": "22.333.444/0001-05"},
+        json={**REGISTER_PAYLOAD, "cnpj": "22.333.444/0001-81"},
     )
 
     assert response.status_code == 409
@@ -86,6 +133,44 @@ def test_register_company_duplicate_cnpj_returns_409(client: TestClient) -> None
     )
 
     assert response.status_code == 409
+
+
+def test_create_user_short_password_does_not_echo_value(client: TestClient) -> None:
+    admin = register_company(client)
+
+    response = client.post(
+        "/api/v1/users",
+        headers=auth_headers(admin["access_token"]),
+        json={
+            "name": "Funcionario",
+            "email": "func@empresa-a.com",
+            "password": "xyz",
+            "role": "EMPLOYEE",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "xyz" not in response.text
+    detail = response.json()["detail"][0]
+    assert detail["loc"] == ["body", "password"]
+    assert "input" not in detail
+
+
+def test_create_user_rejects_blank_name(client: TestClient) -> None:
+    admin = register_company(client)
+
+    response = client.post(
+        "/api/v1/users",
+        headers=auth_headers(admin["access_token"]),
+        json={
+            "name": "   ",
+            "email": "func@empresa-a.com",
+            "password": "senha-segura-123",
+            "role": "EMPLOYEE",
+        },
+    )
+
+    assert response.status_code == 422
 
 
 def test_login_success(client: TestClient) -> None:
@@ -175,7 +260,7 @@ def test_admin_lists_only_users_from_own_company(client: TestClient) -> None:
     admin_b = register_company(
         client,
         company_name="Empresa B",
-        cnpj="22.333.444/0001-05",
+        cnpj="22.333.444/0001-81",
         admin_name="Admin B",
         admin_email="admin@empresa-b.com",
     )
@@ -195,7 +280,7 @@ def test_admin_create_user_forces_own_company(client: TestClient) -> None:
     admin_b = register_company(
         client,
         company_name="Empresa B",
-        cnpj="22.333.444/0001-05",
+        cnpj="22.333.444/0001-81",
         admin_name="Admin B",
         admin_email="admin@empresa-b.com",
     )

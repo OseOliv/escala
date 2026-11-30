@@ -1,4 +1,3 @@
-import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -26,13 +25,6 @@ def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def _normalize_cnpj(cnpj: str | None) -> str | None:
-    if cnpj is None:
-        return None
-    digits = re.sub(r"\D", "", cnpj)
-    return digits or None
-
-
 @router.post(
     "/register-company",
     response_model=RegisterCompanyResponse,
@@ -43,7 +35,7 @@ def register_company(
     db: Annotated[Session, Depends(get_db)],
 ) -> RegisterCompanyResponse:
     email = _normalize_email(payload.admin_email)
-    cnpj = _normalize_cnpj(payload.cnpj)
+    cnpj = payload.cnpj
 
     if db.scalar(select(User).where(User.email == email)) is not None:
         raise HTTPException(

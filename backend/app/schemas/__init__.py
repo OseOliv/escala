@@ -1,8 +1,19 @@
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
+from app.core.validators import normalize_cnpj
 from app.models import UserRole
+
+NameStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
 class CompanyRead(BaseModel):
@@ -28,11 +39,16 @@ class UserRead(BaseModel):
 class RegisterCompanyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    company_name: str = Field(min_length=1, max_length=255)
+    company_name: NameStr
     cnpj: str | None = Field(default=None, max_length=18)
-    admin_name: str = Field(min_length=1, max_length=255)
+    admin_name: NameStr
     admin_email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("cnpj", mode="before")
+    @classmethod
+    def _validate_cnpj(cls, value: str | None) -> str | None:
+        return normalize_cnpj(value)
 
 
 class LoginRequest(BaseModel):
@@ -55,7 +71,7 @@ class RegisterCompanyResponse(TokenResponse):
 class UserCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=255)
+    name: NameStr
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: UserRole = UserRole.EMPLOYEE
